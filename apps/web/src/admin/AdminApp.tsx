@@ -34,6 +34,7 @@ import { CampaignsView } from './campaignViews';
 import { TrashView } from './trashView';
 import { BackupView } from './backupView';
 import { BrandingAdminView } from './brandingView';
+import { AdminNav } from './adminNav';
 import { MediaLibraryView } from './mediaLibraryView';
 import { OperationsProvider, useOperations, balance, batchStatus, money } from './operationsModel';
 import { OperationalOrders, OperationalOrderDetail, OperationalReturns, ManualOrderForm, PickPackView } from './operationsOrders';
@@ -638,8 +639,8 @@ function AdminWorkspace() {
                 : genericDetail ? readRowDetail(decodeURIComponent(genericDetail[1]))?.title ?? 'Detaljer'
                   : decodeURIComponent(route.split('/').at(-1) ?? 'Detaljer'));
   return <AdminNavigationContext.Provider value={go}><div className="admin-root"><div className="admin-shell">
-    <aside className="admin-sidebar"><div className="admin-brand"><button type="button" className="admin-brand-logo" onClick={() => go('/admin')} aria-label="SELFIT administration, till översikten" data-testid="link-admin-logo"><img src={brandLogoSrc()} alt="" /></button><small>Administration</small></div><nav aria-label="Administrationsmeny">{navGroups.map((group) => <div className="admin-nav-group" key={group.label}><span className="admin-nav-label">{group.label}</span>{group.links.map((link) => <button className="admin-nav-link" key={link.path} aria-current={isActive(link.path) ? 'page' : undefined} onClick={() => go(link.path)} data-testid={`nav-${link.path.split('/').filter(Boolean).join('-')}`}><span className="admin-nav-icon" aria-hidden="true">{link.icon}</span>{link.label}</button>)}</div>)}</nav><div className="admin-side-foot"><strong>Demo · Lokal prototyp</strong>Endast lokal exempeldata. Inga data skickas till lagret eller butiken.</div></aside>
-    {mobileOpen && <div id="admin-mobile-navigation" className="admin-sidebar admin-mobile-sidebar"><nav aria-label="Mobilmeny">{navGroups.map((group) => <div className="admin-nav-group" key={group.label}><span className="admin-nav-label">{group.label}</span>{group.links.map((link) => <button className="admin-nav-link" key={link.path} aria-current={isActive(link.path) ? 'page' : undefined} onClick={() => go(link.path)} data-testid={`mobile-nav-${link.path.split('/').filter(Boolean).join('-')}`}><span className="admin-nav-icon" aria-hidden="true">{link.icon}</span>{link.label}</button>)}</div>)}</nav></div>}
+    <aside className="admin-sidebar"><div className="admin-brand"><button type="button" className="admin-brand-logo" onClick={() => go('/admin')} aria-label="SELFIT administration, till översikten" data-testid="link-admin-logo"><img src={brandLogoSrc()} alt="" /></button><small>Administration</small></div><AdminNav go={go} isActive={isActive} testPrefix="nav" label="Administrationsmeny" /></aside>
+    {mobileOpen && <div id="admin-mobile-navigation" className="admin-sidebar admin-mobile-sidebar"><AdminNav go={go} isActive={isActive} testPrefix="mobile-nav" label="Mobilmeny" /></div>}
     <div className="admin-workspace"><header className="admin-topbar">
       <div className="admin-topbar-left"><Button small className="admin-mobile-menu-button" onClick={() => setMobileOpen(!mobileOpen)} testId="button-mobile-menu" ariaLabel="Visa eller dölj meny" ariaExpanded={mobileOpen} ariaControls={mobileOpen ? 'admin-mobile-navigation' : undefined}>Meny</Button><span>SELFIT · administration</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
       <form className="admin-top-search" role="search" onSubmit={submitGlobalSearch}>
