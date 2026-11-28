@@ -15,6 +15,8 @@ import * as s from '../src/db/schema.ts';
 import { depositRatesOn, lowest30, lowestPrice30Days, today } from '../src/lib/pricing.ts';
 import { campaignPrice, lineFor, withCampaigns } from '../../web/src/data/campaigns.ts';
 import { quoteCart } from '../src/routes/cart.ts';
+import { Hono } from 'hono';
+import { siteLock } from '../src/lib/siteLock.ts';
 
 let db: Db;
 let app: ReturnType<typeof createApp>;
@@ -908,5 +910,39 @@ describe('logga och favicon', () => {
     expect((await bad({ ...ok, favicon: '/uploads/x.gif' })).favicon).toMatch(/mediebiblioteket/);
     expect((await bad({ ...ok, logoWidth: 500 })).logoWidth).toMatch(/högst 240/);
     expect((await put(ok)).status).toBe(200);
+  });
+});
+
+describe('lösenordsskydd', () => {
+  const site = new Hono();
+  site.use('*', siteLock('selfit', 'hemligt'));
+  site.get('*', (c) => c.text('butiken'));
+  const form = (body: Record<string, string>) => new URLSearchParams(body).toString();
+
+  it('visar inloggningssidan, loggar in med kaka och går tillbaka till sidan', async () => {
+    const first = await site.request('/produkt/pwo-plus', { headers: { accept: 'text/html' } });
+    expect(first.status).toBe(401);
+    const html = await first.text();
+    expect(html).toContain('Logga in');
+    expect(html).toContain('value="/produkt/pwo-plus"');
+
+    const wrong = await site.request('/_logga-in', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ user: 'selfit', password: 'fel', next: '/' }) });
+    expect(wrong.status).toBe(401);
+    expect(await wrong.text()).toContain('Fel användarnamn eller lösenord');
+
+    const ok = await site.request('/_logga-in', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ user: 'selfit', password: 'hemligt', next: '/produkt/pwo-plus' }) });
+    expect(ok.status).toBe(303);
+    expect(ok.headers.get('location')).toBe('/produkt/pwo-plus');
+    const cookie = ok.headers.get('set-cookie')!.split(';')[0];
+    expect(ok.headers.get('set-cookie')).toMatch(/HttpOnly/);
+    expect(await (await site.request('/produkt/pwo-plus', { headers: { cookie } })).text()).toBe('butiken');
+    expect((await site.request('/api/settings', { headers: { cookie: 'selfit_access=gissat' } })).status).toBe(401);
+  });
+
+  it('Basic Auth fungerar fortfarande, och skickar aldrig vidare till en annan sajt', async () => {
+    const basic = `Basic ${Buffer.from('selfit:hemligt').toString('base64')}`;
+    expect((await site.request('/api/settings', { headers: { authorization: basic } })).status).toBe(200);
+    const evil = await site.request('/_logga-in', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ user: 'selfit', password: 'hemligt', next: '//evil.example' }) });
+    expect(evil.headers.get('location')).toBe('/');
   });
 });

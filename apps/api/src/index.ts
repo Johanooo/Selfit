@@ -14,7 +14,7 @@ import { join, relative } from 'node:path';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
-import { basicAuth } from 'hono/basic-auth';
+import { siteLock } from './lib/siteLock.ts';
 import { compress } from 'hono/compress';
 import { createApp } from './app.ts';
 import { createDb, defaultDatabaseUrl } from './db/client.ts';
@@ -58,7 +58,8 @@ root.use('*', compress());
 
 const password = process.env.SITE_PASSWORD;
 if (password) {
-  root.use('*', basicAuth({ username: process.env.SITE_USER ?? 'selfit', password, realm: 'SELFIT test' }));
+  // Egen inloggningssida (fungerar i alla webbläsare). Basic Auth fungerar också.
+  root.use('*', siteLock(process.env.SITE_USER ?? 'selfit', password));
 }
 
 root.route('/', createApp(db));
