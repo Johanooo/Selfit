@@ -1195,6 +1195,10 @@
 .app-shell .site-footer .logo-mark {
   filter: brightness(0) invert(1);
 }
+/* Admin → Logga och favicon: "visa loggan som den är" i sidfoten. */
+.app-shell .site-footer .logo-mark--original {
+  filter: none;
+}
 .app-shell .site-footer .muted,
 .app-shell .site-footer .footer-grid a,
 .app-shell .site-footer .footer-link-btn {

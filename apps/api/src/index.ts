@@ -20,6 +20,9 @@ import { createApp } from './app.ts';
 import { createDb, defaultDatabaseUrl } from './db/client.ts';
 import { buildStorefrontProducts } from './lib/storefront.ts';
 import { publicCampaigns } from './lib/campaigns.ts';
+import { iconType } from '../../web/src/data/branding.ts';
+
+const escapeAttr = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 import { today } from './lib/pricing.ts';
 import { markDatabaseCreated } from './db/meta.ts';
 import { syncReferenceData, syncVatClasses } from './routes/adminProducts.ts';
@@ -106,10 +109,20 @@ if (webDir) {
     const html = c.req.path === '/' ? homeHtml : indexHtml;
     // Produkttyper och kategorier (från Admin) skickas med till alla sidor, även Admin.
     const taxonomyJson = JSON.stringify(await loadTaxonomy(db)).replace(/</g, '\\u003c');
-    const shippingJson = JSON.stringify((await readSettings(db)).shipping).replace(/</g, '\\u003c');
+    const settings = await readSettings(db);
+    const shippingJson = JSON.stringify(settings.shipping).replace(/</g, '\\u003c');
     // Frakten (priser och gräns för fri frakt) följer med på samma sätt.
-    const taxonomyTag = `<script id="taxonomy-data" type="application/json">${taxonomyJson}</script>\n  <script id="shipping-data" type="application/json">${shippingJson}</script>`;
-    if (c.req.path.startsWith('/admin')) return c.html(html.replace('</head>', `${taxonomyTag}\n  </head>`));
+    // Logga och favicon från Admin. Faviconen byts direkt i sidans HTML.
+    const brand = settings.branding;
+    const brandingJson = JSON.stringify(brand).replace(/</g, '\\u003c');
+    const iconHref = escapeAttr(brand.favicon);
+    const withIcon = (h: string) =>
+      h.replace(
+        /<link rel="icon"[^>]*>/,
+        `<link rel="icon" type="${iconType(brand.favicon)}" href="${iconHref}" />${brand.favicon.endsWith('.svg') ? '' : `\n    <link rel="apple-touch-icon" href="${iconHref}" />`}`, // iPhone kan inte använda SVG som hemskärmsikon
+      );
+    const taxonomyTag = `<script id="taxonomy-data" type="application/json">${taxonomyJson}</script>\n  <script id="shipping-data" type="application/json">${shippingJson}</script>\n  <script id="branding-data" type="application/json">${brandingJson}</script>`;
+    if (c.req.path.startsWith('/admin')) return c.html(withIcon(html).replace('</head>', `${taxonomyTag}\n  </head>`));
     const json = JSON.stringify(await buildStorefrontProducts(db)).replace(/</g, '\\u003c');
     // Varumärkenas namn och beskrivning från Admin, för varumärkessidorna.
     const brandRows = await db.select({ slug: s.brands.slug, name: s.brands.name, intro: s.brands.intro }).from(s.brands);
@@ -117,7 +130,7 @@ if (webDir) {
     // Kampanjer som pågår (banner och kampanjsida).
     const campaignJson = JSON.stringify(await publicCampaigns(db, today())).replace(/</g, '\\u003c');
     return c.html(
-      html.replace(
+      withIcon(html).replace(
         '</head>',
         `<script id="catalog-data" type="application/json">${json}</script>\n  <script id="brand-data" type="application/json">${brandJson}</script>\n  <script id="campaign-data" type="application/json">${campaignJson}</script>\n  ${taxonomyTag}\n  </head>`,
       ),

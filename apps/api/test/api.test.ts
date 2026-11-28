@@ -892,3 +892,21 @@ describe('PWO+ bilder', () => {
     expect(shop.variants.filter((v: any) => v.flavour).every((v: any) => v.image === `can:${v.flavour}`)).toBe(true);
   });
 });
+
+describe('logga och favicon', () => {
+  const put = (body: unknown) => app.request('/api/admin/settings/branding', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  it('har standardloggan och sparar en egen logga och favicon', async () => {
+    expect((await get('/settings')).body.branding).toEqual({ logo: '/images/selfit-logo.svg', logoWidth: 136, footerLogo: 'white', favicon: '/favicon.svg' });
+    const mine = { logo: '/uploads/abc-123.webp', logoWidth: 160, footerLogo: 'original', favicon: '/uploads/abc-favicon.png' };
+    expect((await put(mine)).status).toBe(200);
+    expect((await get('/settings')).body.branding).toEqual(mine);
+  });
+  it('nekar bilder från andra webbplatser och fel storlek', async () => {
+    const ok = { logo: '/images/selfit-logo.svg', logoWidth: 136, footerLogo: 'white', favicon: '/favicon.svg' };
+    const bad = async (body: unknown) => ((await (await put(body)).json()) as any).fields;
+    expect((await bad({ ...ok, logo: 'https://evil.example/logo.png' })).logo).toMatch(/mediebiblioteket/);
+    expect((await bad({ ...ok, favicon: '/uploads/x.gif' })).favicon).toMatch(/mediebiblioteket/);
+    expect((await bad({ ...ok, logoWidth: 500 })).logoWidth).toMatch(/högst 240/);
+    expect((await put(ok)).status).toBe(200);
+  });
+});

@@ -5,6 +5,7 @@
  */
 import { defaultHome, defaultNavigation, type HomeSettings, type NavigationSettings } from './homeDefaults';
 import { defaultShipping, type ShippingSettings } from './shipping';
+import { defaultBranding, type BrandingSettings } from './branding';
 
 export interface CompanyInfo {
   brand: string;
@@ -39,6 +40,7 @@ export interface SiteSettings {
   home: HomeSettings;
   navigation: NavigationSettings;
   shipping: ShippingSettings;
+  branding: BrandingSettings;
 }
 
 export const defaultCompany: CompanyInfo = {
@@ -63,7 +65,7 @@ export const defaultPolicies: Policies = {
   termsUpdated: '2026-11-25',
 };
 
-export const defaultSettings: SiteSettings = { company: defaultCompany, policies: defaultPolicies, home: defaultHome, navigation: defaultNavigation, shipping: defaultShipping };
+export const defaultSettings: SiteSettings = { company: defaultCompany, policies: defaultPolicies, home: defaultHome, navigation: defaultNavigation, shipping: defaultShipping, branding: defaultBranding };
 
 /** Är värdet fortfarande en platshållare som behöver fyllas i? */
 export const isPlaceholder = (v: string) => v.trim() === '' || v.startsWith('[FYLL');

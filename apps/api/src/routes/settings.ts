@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { defaultSettings, type SiteSettings } from '../../../web/src/data/siteDefaults.ts';
 import { defaultHome, defaultNavigation } from '../../../web/src/data/homeDefaults.ts';
 import { normalizeShipping, replaceShipping, SHIPPING_METHOD_IDS, type ShippingSettings } from '../../../web/src/data/shipping.ts';
+import { normalizeBranding } from '../../../web/src/data/branding.ts';
 import type { Db } from '../db/client.ts';
 import * as s from '../db/schema.ts';
 import { diff, logChange } from '../lib/audit.ts';
@@ -11,6 +12,11 @@ import { diff, logChange } from '../lib/audit.ts';
 const text = (max = 200) => z.string().trim().max(max);
 /** En länk: text och adress. Tom adress = bara text. */
 const link = z.object({ label: text(80), href: text(300) });
+/** En bild från butikens egna filer eller mediebiblioteket (aldrig en extern adress). */
+const imagePath = (empty: string) =>
+  text(300)
+    .min(1, empty)
+    .refine((v) => /^\/(images|uploads)\/[\w./-]+\.(svg|png|webp|jpe?g)$/i.test(v) || v === '/favicon.svg', 'Välj en bild från mediebiblioteket.');
 
 const shippingMethod = z.object({
   name: text(60).min(1, 'Varje fraktsätt behöver ett namn.'),
@@ -99,6 +105,12 @@ export const settingsSchemas = {
       message: 'Priset över gränsen för fri frakt kan inte vara högre än det vanliga priset.',
       path: ['methods'],
     }),
+  branding: z.object({
+    logo: imagePath('Välj en logga.'),
+    logoWidth: z.number().int().min(80, 'Loggan kan vara minst 80 px bred.').max(240, 'Loggan kan vara högst 240 px bred.'),
+    footerLogo: z.enum(['white', 'original']),
+    favicon: imagePath('Välj en favicon.'),
+  }),
 } as const;
 
 /** Fraktsätten i databasen (används av serverns kassa) hålls i takt med inställningarna. */
@@ -126,6 +138,7 @@ export async function readSettings(db: Db): Promise<SiteSettings> {
     home: { ...defaultHome, ...(byKey.home ?? {}) },
     navigation: { ...defaultNavigation, ...(byKey.navigation ?? {}) },
     shipping: normalizeShipping(byKey.shipping),
+    branding: normalizeBranding(byKey.branding),
   };
 }
 
@@ -156,8 +169,8 @@ export function settingsRoutes(db: Db) {
     if (key === 'shipping') await syncShipping(db, normalizeShipping(parsed.data));
     const changes = diff(before, parsed.data as Record<string, unknown>);
     if (changes.length) {
-      const names: Record<Key, string> = { company: 'Företagsuppgifter', policies: 'Villkor och avgifter', home: 'Startsida', navigation: 'Topprad och meny', shipping: 'Frakt' };
-      const labels: Record<string, string> = { hero: 'Startbild', quickLinks: 'Snabblänkar', sections: 'Ordning på startsidan', rows: 'Produktrader', categoriesTitle: 'Rubrik för kategorier', services: 'Fördelar', instagram: 'Instagram', tiles: 'Bildrutor', topbar: 'Topprad', menuLinks: 'Menylänkar', freeFrom: 'Fri frakt från (kr)', methods: 'Fraktsätt' };
+      const names: Record<Key, string> = { company: 'Företagsuppgifter', policies: 'Villkor och avgifter', home: 'Startsida', navigation: 'Topprad och meny', shipping: 'Frakt', branding: 'Logga och favicon' };
+      const labels: Record<string, string> = { hero: 'Startbild', quickLinks: 'Snabblänkar', sections: 'Ordning på startsidan', rows: 'Produktrader', categoriesTitle: 'Rubrik för kategorier', services: 'Fördelar', instagram: 'Instagram', tiles: 'Bildrutor', topbar: 'Topprad', menuLinks: 'Menylänkar', freeFrom: 'Fri frakt från (kr)', methods: 'Fraktsätt', logo: 'Logga', logoWidth: 'Loggans bredd (px)', footerLogo: 'Logga i sidfoten', favicon: 'Favicon' };
       // Listor och block loggas som "ändrad" i stället för hela innehållet, så att loggen går att läsa.
       const readable = changes.map((ch) =>
         typeof ch.from === 'object' || typeof ch.to === 'object' ? { field: labels[ch.field] ?? ch.field, from: 'tidigare version', to: 'ny version' } : ch,

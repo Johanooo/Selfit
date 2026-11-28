@@ -12,7 +12,7 @@ export function Footer() {
       <div className="container">
         <div className="footer-grid">
           <div className="stack-4">
-            <Logo />
+            <Logo footer />
             <p className="muted small">
               Träning, hälsa och kroppsvård som är lätt att förstå. Tydliga priser, ärliga innehållsförteckningar och en
               kundtjänst som svarar.

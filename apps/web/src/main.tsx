@@ -18,6 +18,7 @@ import { replaceBrands, replaceCategories } from '@/data/categories';
 import { replaceProductTypes } from '@/data/productTypes';
 import { replaceShipping } from '@/data/shipping';
 import { replaceCampaigns } from '@/data/campaigns';
+import { replaceBranding } from '@/data/branding';
 
 /**
  * Efter en ny publicering har sidans delar nya filnamn. En flik som var öppen sedan innan
@@ -119,6 +120,28 @@ async function loadShipping() {
   }
 }
 
+/** Logga och favicon från Admin. Inbäddad i sidan, annars hämtad med inställningarna. */
+async function loadBranding() {
+  const inline = document.getElementById('branding-data');
+  if (inline?.textContent) {
+    try {
+      replaceBranding(JSON.parse(inline.textContent));
+      return;
+    } catch {
+      /* faller tillbaka till hämtning */
+    }
+  }
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2500);
+    const res = await fetch(`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api/settings`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (res.ok) replaceBranding((await res.json()).branding);
+  } catch {
+    /* servern svarar inte – standardloggan */
+  }
+}
+
 /** Kampanjer som pågår (banner och kampanjsida). Inbäddade i sidan, annars hämtade. Stoppar aldrig sidan. */
 async function loadCampaigns() {
   const inline = document.getElementById('campaign-data');
@@ -163,7 +186,7 @@ async function loadCatalog() {
   }
 }
 
-void Promise.all([loadTaxonomy(), loadCatalog(), loadShipping(), location.pathname.includes('/admin') ? Promise.resolve() : loadBrands(), location.pathname.includes('/admin') ? Promise.resolve() : loadCampaigns()]).then(render);
+void Promise.all([loadTaxonomy(), loadCatalog(), loadShipping(), loadBranding(), location.pathname.includes('/admin') ? Promise.resolve() : loadBrands(), location.pathname.includes('/admin') ? Promise.resolve() : loadCampaigns()]).then(render);
 
 function render() {
 createRoot(document.getElementById('root')!, {
