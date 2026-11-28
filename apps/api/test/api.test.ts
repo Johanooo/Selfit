@@ -946,3 +946,18 @@ describe('lösenordsskydd', () => {
     expect(evil.headers.get('location')).toBe('/');
   });
 });
+
+describe('Admin: kategori på exempelprodukter', () => {
+  it('visar samma kategori i Admin som i butiken', async () => {
+    const list = (await get('/admin/products')).body as any[];
+    const shop = (await get('/storefront/products')).body as any[];
+    for (const slug of ['c-vitamin-brus', 'pwo-plus', 'handkram']) {
+      const a = list.find((p) => p.slug === slug);
+      const b = shop.find((p) => p.slug === slug);
+      expect(a.subcategory).toBe(b.subcategory);
+      expect(a.subcategory).not.toBe('');
+    }
+    const one = (await get(`/admin/products/${list.find((p) => p.slug === 'c-vitamin-brus').id}`)).body;
+    expect(one.subcategory).toBe(shop.find((p: any) => p.slug === 'c-vitamin-brus').subcategory);
+  });
+});

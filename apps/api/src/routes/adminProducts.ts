@@ -7,7 +7,7 @@ import { and, asc, eq, inArray, ne, or } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { brands as codeBrands, categories as codeCategories, getSubcategory } from '../../../web/src/data/categories.ts';
-import { pwoFlavours } from '../../../web/src/data/products.ts';
+import { products as codeProducts, pwoFlavours } from '../../../web/src/data/products.ts';
 import { getProductType } from '../../../web/src/data/productTypes.ts';
 import type { Db } from '../db/client.ts';
 import * as s from '../db/schema.ts';
@@ -145,6 +145,34 @@ async function uniqueSlug(db: Db, wanted: string, ownId?: string) {
 const hasOrders = async (db: Db, variantIds: string[]) =>
   variantIds.length > 0 && (await db.select({ id: s.orderLines.id }).from(s.orderLines).where(inArray(s.orderLines.variantId, variantIds)).limit(1)).length > 0;
 
+/**
+ * Produktens kategori och underkategori, på samma sätt som butiken räknar ut dem:
+ * sparat i Admin, annars från exempeldatan i koden, annars från kategorikopplingen i databasen.
+ * (Exempelprodukterna har sin kategori i koden, så Admin visade tidigare "Saknas".)
+ */
+async function categoriesOf(db: Db, fams: { id: string; slug: string; display: unknown }[]) {
+  const ids = fams.map((f) => f.id);
+  const links = ids.length
+    ? await db
+        .select({ familyId: s.productCategories.familyId, slug: s.categories.slug, parentId: s.categories.parentId, isPrimary: s.productCategories.isPrimary })
+        .from(s.productCategories)
+        .innerJoin(s.categories, eq(s.categories.id, s.productCategories.categoryId))
+        .where(inArray(s.productCategories.familyId, ids))
+    : [];
+  const code = new Map(codeProducts.map((p) => [p.slug, p]));
+  return new Map(
+    fams.map((f) => {
+      const d = (f.display ?? {}) as ProductDisplay;
+      const own = links.filter((l) => l.familyId === f.id);
+      const base = code.get(f.slug);
+      const subcategory = d.subcategory || base?.subcategory || own.find((l) => l.parentId)?.slug || '';
+      const category = d.category || base?.category || own.find((l) => l.isPrimary && !l.parentId)?.slug || own.find((l) => !l.parentId)?.slug || '';
+      return [f.id, { category, subcategory }];
+    }),
+  );
+}
+
+
 /** Läser en produkt i formulärets format. */
 async function readProduct(db: Db, id: string) {
   const [row] = await db
@@ -161,7 +189,7 @@ async function readProduct(db: Db, id: string) {
   );
   const ids = vars.map((v) => v.id);
   const [price, stock] = await Promise.all([currentPrices(db, ids, today()), availableStock(db, ids)]);
-  const subcategory = d.subcategory ?? '';
+  const { subcategory } = (await categoriesOf(db, [f])).get(f.id)!;
   return {
     id: f.id,
     slug: f.slug,
@@ -394,7 +422,7 @@ export function adminProductRoutes(db: Db) {
       .orderBy(asc(s.productFamilies.name));
     const vars = await db.select({ id: s.variants.id, familyId: s.variants.familyId, status: s.variants.status, image: s.variants.image }).from(s.variants);
     const ids = vars.map((v) => v.id);
-    const [price, stock] = await Promise.all([currentPrices(db, ids, today()), availableStock(db, ids)]);
+    const [price, stock, cats] = await Promise.all([currentPrices(db, ids, today()), availableStock(db, ids), categoriesOf(db, fams.map(({ f }) => f))]);
     return c.json(
       fams.map(({ f, brand }) => {
         const d = (f.display ?? {}) as ProductDisplay;
@@ -406,8 +434,8 @@ export function adminProductRoutes(db: Db) {
           name: f.name,
           brand,
           status: f.status,
-          subcategory: d.subcategory ?? '',
-          category: d.category ?? '',
+          subcategory: cats.get(f.id)!.subcategory,
+          category: cats.get(f.id)!.category,
           image: d.images?.[0]?.src ?? d.primaryImage ?? (fv[0]?.image?.startsWith('photo:') ? fv[0].image.slice(6) : null),
           canImage: fv[0]?.image?.startsWith('can:') ? fv[0].image.slice(4) : null,
           variants: fv.length,
