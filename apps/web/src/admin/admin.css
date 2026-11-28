@@ -534,4 +534,5 @@
 /* Loggan överst i Admin-menyn (samma som i butiken). */
 .admin-root .admin-brand { flex-direction: column; align-items: flex-start; gap: 4px; }
 .admin-root .admin-brand-logo { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
-.admin-root .admin-brand-logo img { display: block; width: auto; max-width: 150px; max-height: 44px; height: auto; }
+/* Fast bredd: en SVG utan egen storlek blir annars 0 px bred. */
+.admin-root .admin-brand-logo img { display: block; width: 140px; max-width: 100%; height: auto; max-height: 48px; object-fit: contain; object-position: left center; }
