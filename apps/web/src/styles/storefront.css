@@ -458,15 +458,16 @@
   padding: 0.35rem 0.6rem;
 }
 .app-shell .hero-banner-title {
-  font-size: clamp(2.4rem, 6vw, 4.25rem);
-  line-height: 1.02;
+  /* 30 px på mobil, högst 48 px på dator (tidigare 68 px, kändes för stort). */
+  font-size: clamp(1.9rem, 4.2vw, 3rem);
+  line-height: 1.05;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: -0.02em;
 }
 .app-shell .hero-banner-lead {
   max-width: 44ch;
-  font-size: 1rem;
+  font-size: 1.0625rem;
   color: rgb(255 255 255 / 0.88);
 }
 .app-shell .hero-actions {
