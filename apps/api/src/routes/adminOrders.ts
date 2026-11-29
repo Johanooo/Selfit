@@ -7,6 +7,8 @@ import { z } from 'zod';
 import type { Db } from '../db/client.ts';
 import * as s from '../db/schema.ts';
 import { logChange } from '../lib/audit.ts';
+import { currentActor } from '../lib/adminAuth.ts';
+import { originFrom, queueOrderEmail, sendOrderEmail } from '../lib/orderEmails.ts';
 import { addNote, cancelExpired, cancelOrder, CheckoutError, orderDetail, shipOrder } from '../lib/orders.ts';
 
 /** Ett enkelt läge för listan: vad behöver göras med ordern? */
@@ -68,6 +70,7 @@ export function adminOrderRoutes(db: Db) {
     if (!body.success) return c.json({ error: 'Kontrollera fälten.' }, 400);
     try {
       await shipOrder(db, c.req.param('id'), body.data);
+      queueOrderEmail(db, c.req.param('id'), 'order_shipped', originFrom(c));
       const d = (await orderDetail(db, c.req.param('id')))!;
       await logChange(db, { action: 'Order skickad', object: `Order: ${d.order.number}`, details: body.data.trackingNumber ? [{ field: 'Spårning', from: '', to: `${body.data.carrier} ${body.data.trackingNumber}`.trim() }] : undefined });
       return c.json({ ok: true });
@@ -81,12 +84,24 @@ export function adminOrderRoutes(db: Db) {
     if (!body.success) return c.json({ error: body.error.issues[0]?.message ?? 'Kontrollera fälten.' }, 400);
     try {
       const r = await cancelOrder(db, c.req.param('id'), body.data.reason);
+      // Bara kunder som har betalat får ett mejl om att ordern är avbruten.
+      if (r.refunded) queueOrderEmail(db, c.req.param('id'), 'order_cancelled', originFrom(c));
       const d = (await orderDetail(db, c.req.param('id')))!;
       await logChange(db, { action: 'Order avbruten', object: `Order: ${d.order.number}`, details: [{ field: 'Orsak', from: '', to: body.data.reason }] });
       return c.json({ ok: true, ...r });
     } catch (e) {
       return fail(c, e);
     }
+  });
+
+  /** Skicka ett ordermejl igen, t.ex. om kunden inte fick orderbekräftelsen. */
+  app.post('/admin/orders/:id/email', async (c) => {
+    const body = z.object({ kind: z.enum(['order_confirmation', 'order_shipped', 'order_cancelled']) }).safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json({ error: 'Välj vilket mejl.' }, 400);
+    const r = await sendOrderEmail(db, c.req.param('id'), body.data.kind, originFrom(c), { force: true, actor: currentActor()?.name ?? 'Admin' });
+    if (!r) return c.json({ error: 'Ordern finns inte.' }, 404);
+    if (r.status !== 'sent') return c.json({ error: r.status === 'failed' ? `Mejlet kunde inte skickas: ${r.error}` : r.reason }, r.status === 'failed' ? 502 : 409);
+    return c.json({ ok: true });
   });
 
   app.post('/admin/orders/:id/note', async (c) => {

@@ -3,8 +3,10 @@ import { mkdtempSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import net from 'node:net';
 import { createApp } from '../src/app.ts';
+import { flushMail } from '../src/lib/orderEmails.ts';
 import { createDb, type Db } from '../src/db/client.ts';
 import { runMigrations } from '../src/db/migrate.ts';
 import { seed } from '../src/db/seed.ts';
@@ -1024,7 +1026,7 @@ describe('kassa och ordrar', () => {
     expect(await stockOf('pwo-plus-strawberry-12')).toEqual({ onHand: before.onHand - 2, reserved: before.reserved - 2 });
     const d = (await send('GET', `/admin/orders/${id}`)).body;
     expect(d.order).toMatchObject({ state: 'shipped', trackingNumber: '00370712345' });
-    expect(d.events.map((e: any) => e.type)).toEqual(['created', 'paid', 'shipped']);
+    expect(d.events.map((e: any) => e.type).filter((t: string) => t !== 'email')).toEqual(['created', 'paid', 'shipped']);
     expect((await send('POST', `/admin/orders/${id}/cancel`, { reason: 'test' })).status).toBe(409); // redan skickad
     const ledger = await db.select().from(s.stockLedger).where(eq(s.stockLedger.referenceId, id));
     expect(ledger[0]).toMatchObject({ eventType: 'sale', change: -2 });
@@ -1178,6 +1180,154 @@ describe('rapporter', () => {
 
   it('nekar för lång period', async () => {
     expect((await send('GET', '/admin/reports?from=2020-01-01&to=2026-01-01')).status).toBe(400);
+  });
+});
+
+describe('mejl till kunden', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json', host: 'butik.test' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  const customer = { email: 'mejl@example.se', phone: '070-000 00 01', firstName: 'Maja', lastName: 'Mejl', address: 'Gatan 3', zip: '702 10', city: 'Örebro' };
+  // En låtsas-mejlserver som sparar allt den tar emot.
+  const inbox: { from: string; to: string; raw: string; auth: string }[] = [];
+  let server: net.Server;
+  const decodeSubject = (raw: string) => {
+    const m = raw.match(/^Subject: (.*)$/m)?.[1] ?? '';
+    return m.replace(/=\?UTF-8\?B\?([^?]+)\?=/g, (_, b) => Buffer.from(b, 'base64').toString('utf8'));
+  };
+  const decodeHtml = (raw: string) => {
+    const part = raw.split('Content-Type: text/html; charset=utf-8')[1] ?? '';
+    const b64 = part.split('\r\n\r\n')[1]?.split('\r\n--')[0] ?? '';
+    return Buffer.from(b64.replace(/\r\n/g, ''), 'base64').toString('utf8');
+  };
+  const eventsOf = async (number: string) => {
+    const id = (await send('GET', '/admin/orders')).body.find((o: any) => o.number === number).id;
+    return { id, events: (await send('GET', `/admin/orders/${id}`)).body.events as any[] };
+  };
+  const buy = async () => {
+    const res = await send('POST', '/checkout', { lines: [{ variantId: 'pwo-plus-blueberry-6', quantity: 1 }], customer, acceptTerms: true });
+    await send('POST', `/orders/${res.body.number}/pay-test`, { token: res.body.token });
+    await flushMail();
+    return res.body;
+  };
+
+  beforeAll(async () => {
+    server = net.createServer((sock) => {
+      let mode: 'cmd' | 'data' = 'cmd';
+      let buf = '';
+      let cur = { from: '', to: '', raw: '', auth: '' };
+      sock.write('220 test ESMTP\r\n');
+      sock.on('data', (d) => {
+        buf += d.toString('utf8');
+        for (;;) {
+          if (mode === 'data') {
+            const end = buf.indexOf('\r\n.\r\n');
+            if (end < 0) return;
+            cur.raw = buf.slice(0, end);
+            buf = buf.slice(end + 5);
+            inbox.push(cur);
+            cur = { from: '', to: '', raw: '', auth: '' };
+            mode = 'cmd';
+            sock.write('250 OK queued\r\n');
+            continue;
+          }
+          const i = buf.indexOf('\r\n');
+          if (i < 0) return;
+          const line = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          if (/^EHLO/i.test(line)) sock.write('250-test\r\n250 AUTH PLAIN LOGIN\r\n');
+          else if (/^AUTH PLAIN/i.test(line)) {
+            cur.auth = Buffer.from(line.slice(11), 'base64').toString('utf8');
+            sock.write('235 OK\r\n');
+          } else if (/^MAIL FROM/i.test(line)) {
+            cur.from = line;
+            sock.write('250 OK\r\n');
+          } else if (/^RCPT TO/i.test(line)) {
+            cur.to = line;
+            sock.write('250 OK\r\n');
+          } else if (/^DATA/i.test(line)) {
+            mode = 'data';
+            sock.write('354 Go\r\n');
+          } else if (/^QUIT/i.test(line)) {
+            sock.write('221 Bye\r\n');
+            sock.end();
+          } else sock.write('500 ?\r\n');
+        }
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  });
+  afterAll(() => {
+    server.close();
+    for (const k of ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM']) delete process.env[k];
+  });
+
+  it('utan mejlinställningar skickas inget, men det syns i orderns historik', async () => {
+    delete process.env.SMTP_HOST;
+    const o = await buy();
+    const { events } = await eventsOf(o.number);
+    expect(events.find((e) => e.type === 'email')).toMatchObject({ data: { kind: 'order_confirmation', status: 'skipped' } });
+    expect((await send('GET', '/admin/email')).body.status.configured).toBe(false);
+  });
+
+  it('skickar orderbekräftelse, skickad och avbruten med rätt innehåll', async () => {
+    process.env.SMTP_HOST = '127.0.0.1';
+    process.env.SMTP_PORT = String((server.address() as net.AddressInfo).port);
+    process.env.SMTP_USER = 'order@selfit.se';
+    process.env.SMTP_PASS = 'hemligt';
+    inbox.length = 0;
+    const o = await buy();
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0].to).toBe('RCPT TO:<mejl@example.se>');
+    expect(inbox[0].from).toBe('MAIL FROM:<order@selfit.se>');
+    expect(inbox[0].auth).toBe('\0order@selfit.se\0hemligt');
+    expect(decodeSubject(inbox[0].raw)).toBe(`Tack för din beställning! Order ${o.number}`);
+    const html = decodeHtml(inbox[0].raw);
+    expect(html).toContain('Tack för din beställning, Maja!');
+    expect(html).toContain(`https://butik.test/orderbekraftelse?order=${o.number}&amp;t=${o.token}`);
+    expect(html).toContain('PWO+ Pre-workout · Blåbär · 6-pack');
+
+    const { id, events } = await eventsOf(o.number);
+    expect(events.find((e) => e.type === 'email')).toMatchObject({ data: { status: 'sent', to: 'mejl@example.se' } });
+
+    await send('POST', `/admin/orders/${id}/ship`, { carrier: 'PostNord', trackingNumber: '00370799' });
+    await flushMail();
+    expect(decodeSubject(inbox[1].raw)).toBe(`Din order ${o.number} är på väg`);
+    expect(decodeHtml(inbox[1].raw)).toContain('https://tracking.postnord.com/se/?id=00370799');
+
+    // Skicka igen från Admin.
+    expect((await send('POST', `/admin/orders/${id}/email`, { kind: 'order_confirmation' })).status).toBe(200);
+    expect(inbox).toHaveLength(3);
+  });
+
+  it('avbruten betald order får mejl med belopp, avstängd mall skickas inte', async () => {
+    inbox.length = 0;
+    const o = await buy();
+    const { id } = await eventsOf(o.number);
+    await send('POST', `/admin/orders/${id}/cancel`, { reason: 'Slut i lager' });
+    await flushMail();
+    expect(decodeSubject(inbox[1].raw)).toBe(`Din order ${o.number} är avbruten`);
+    expect(decodeHtml(inbox[1].raw)).toContain(`${o.total.toLocaleString('sv-SE')}`);
+
+    const t = (await send('GET', '/admin/email')).body.templates;
+    t.order_confirmation.enabled = false;
+    t.order_confirmation.subject = 'Order {ordernummer} – tack {förnamn}';
+    expect((await send('PUT', '/admin/email/templates', t)).status).toBe(200);
+    inbox.length = 0;
+    await buy();
+    expect(inbox).toHaveLength(0);
+    const preview = (await send('POST', '/admin/email/preview', { kind: 'order_confirmation', template: t.order_confirmation })).body;
+    expect(preview.subject).toBe('Order SF-261129-0042 – tack Anna');
+    t.order_confirmation.enabled = true;
+    await send('PUT', '/admin/email/templates', t);
+  });
+
+  it('testmejl från Admin', async () => {
+    inbox.length = 0;
+    expect((await send('POST', '/admin/email/test', { to: 'inte-en-adress' })).status).toBe(400);
+    expect((await send('POST', '/admin/email/test', { to: 'johan@example.se' })).status).toBe(200);
+    expect(decodeSubject(inbox[0].raw)).toMatch(/^\[Test\] /);
   });
 });
 

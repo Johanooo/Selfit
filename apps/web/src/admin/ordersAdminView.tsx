@@ -35,7 +35,8 @@ const STATE: Record<State, { label: string; tone: string }> = {
   cancelled: { label: 'Avbruten', tone: 'bad' },
 };
 const PAYMENT: Record<string, string> = { pending: 'Inte betald', captured: 'Betald', refunded: 'Återbetald', cancelled: 'Avbruten', authorized: 'Godkänd', partially_refunded: 'Delvis återbetald', not_required: 'Ingen betalning' };
-const EVENT: Record<string, string> = { created: 'Order lagd', paid: 'Betald', shipped: 'Skickad', cancelled: 'Avbruten', note: 'Anteckning' };
+const EVENT: Record<string, string> = { created: 'Order lagd', paid: 'Betald', shipped: 'Skickad', cancelled: 'Avbruten', note: 'Anteckning', email: 'Mejl' };
+const EMAIL_NAME: Record<string, string> = { order_confirmation: 'orderbekräftelse', order_shipped: 'skickad-mejl', order_cancelled: 'avbruten-mejl' };
 
 const kr = (n: number) => `${new Intl.NumberFormat('sv-SE', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n)} kr`;
 const ore = (n: number) => kr(n / 100);
@@ -218,7 +219,7 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
 
   const doShip = (e: FormEvent) => {
     e.preventDefault();
-    void act(() => call('POST', `/admin/orders/${id}/ship`, ship), 'Ordern är markerad som skickad och varorna är dragna från saldot.');
+    void act(() => call('POST', `/admin/orders/${id}/ship`, ship), 'Ordern är markerad som skickad och varorna är dragna från saldot. Kunden får ett mejl.').then(() => window.setTimeout(() => void load(), 2500));
   };
   const doCancel = (e: FormEvent) => {
     e.preventDefault();
@@ -226,8 +227,14 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
       const r = await call<{ refunded: boolean }>('POST', `/admin/orders/${id}/cancel`, { reason: cancelReason });
       setShowCancel(false);
       return r;
-    }, o.paymentStatus === 'captured' ? 'Ordern är avbruten och återbetald (test). Varorna är släppta.' : 'Ordern är avbruten. Varorna är släppta.');
+    }, o.paymentStatus === 'captured' ? 'Ordern är avbruten och återbetald (test). Varorna är släppta. Kunden får ett mejl.' : 'Ordern är avbruten. Varorna är släppta.').then(() => window.setTimeout(() => void load(), 2500));
   };
+  const resend = (kind: string, label: string) => void act(() => call('POST', `/admin/orders/${id}/email`, { kind }), `${label} är skickad igen till ${o.email}.`);
+  const emailButtons = [
+    o.paidAt && { kind: 'order_confirmation', label: 'Orderbekräftelsen' },
+    o.shippedAt && { kind: 'order_shipped', label: 'Skickad-mejlet' },
+    o.paymentStatus === 'refunded' && { kind: 'order_cancelled', label: 'Avbruten-mejlet' },
+  ].filter(Boolean) as { kind: string; label: string }[];
   const doNote = (e: FormEvent) => {
     e.preventDefault();
     void act(async () => {
@@ -370,10 +377,21 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
                 .reverse()
                 .map((e) => (
                   <li key={e.id}>
-                    <strong>{EVENT[e.type] ?? e.type}</strong>
+                    <strong>{e.type === 'email' ? `Mejl: ${EMAIL_NAME[String(e.data?.kind)] ?? String(e.data?.kind ?? '')}` : (EVENT[e.type] ?? e.type)}</strong>
                     {e.type === 'shipped' && e.data?.trackingNumber ? ` · ${String(e.data.carrier ?? '')} ${String(e.data.trackingNumber)}` : ''}
                     {e.type === 'cancelled' && e.data?.reason ? ` · ${String(e.data.reason)}` : ''}
                     {e.type === 'note' && <p>{String(e.data?.text ?? '')}</p>}
+                    {e.type === 'email' && (
+                      <>
+                        {e.data?.status === 'sent' ? (
+                          <p className="orders-email good">Skickat till {String(e.data?.to ?? '')}</p>
+                        ) : e.data?.status === 'skipped' ? (
+                          <p className="orders-email warn">Inte skickat: mejl är inte inställt än (Inställningar → Mejl).</p>
+                        ) : (
+                          <p className="orders-email bad">Misslyckades: {String(e.data?.error ?? 'okänt fel')}</p>
+                        )}
+                      </>
+                    )}
                     <span className="admin-muted">
                       {when(e.createdAt)} · {e.actor}
                     </span>
@@ -426,6 +444,19 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
                   <strong>Spårning:</strong> {o.carrier} {o.trackingNumber}
                 </p>
               )}
+            </section>
+          )}
+          {emailButtons.length > 0 && (
+            <section className="admin-panel orders-card" data-testid="card-order-emails">
+              <h2>Mejl till kunden</h2>
+              <p className="admin-muted">Fick kunden inte mejlet? Skicka det igen.</p>
+              <div className="orders-email-buttons">
+                {emailButtons.map((b) => (
+                  <button key={b.kind} type="button" className="admin-btn small" disabled={busy} onClick={() => resend(b.kind, b.label)} data-testid={`button-resend-${b.kind}`}>
+                    Skicka {b.label.toLowerCase()} igen
+                  </button>
+                ))}
+              </div>
             </section>
           )}
           <section className="admin-panel orders-card">

@@ -12,7 +12,6 @@ import {
   type RedirectRow,
 } from './extendedAdminData';
 import {
-  EmailTemplatesView,
   MediaPicker,
   ProductRelationsSection,
   ProductPriceHistoryPanel,
@@ -41,6 +40,7 @@ import { CustomerDetailView2, CustomersListView, OrderDetailView, OrdersListView
 import { CountView, ReceiptsView, StockDetailView, StockListView } from './stockViews';
 import { ReportsView } from './reportsView';
 import { OverviewView } from './overviewView';
+import { EmailSettingsView } from './emailView';
 import { permissionForRoute } from '@/data/adminRoles';
 import { MediaLibraryView } from './mediaLibraryView';
 import { OperationsProvider, useOperations, balance, batchStatus, money } from './operationsModel';
@@ -596,7 +596,7 @@ function AdminWorkspace() {
   else if (route === '/admin/eget-lager' || route === '/admin/plock-pack') page = <PickPackView go={go} notify={notify} />;
   else if (route === '/admin/returer' || detailReturn) page = <OperationalReturns key={detailReturn?.[1] ?? 'list'} id={detailReturn?.[1]} go={go} notify={notify} />;
   else if (route === '/admin/rabatter' || detailDiscount) page = <DiscountsView id={detailDiscount?.[1]} go={go} notify={notify} onTitleChange={(value) => setDetailTitles((titles) => titles[route] === value ? titles : { ...titles, [route]: value })} />;
-  else if (route === '/admin/mejlmallar' || detailEmail) page = <EmailTemplatesView id={detailEmail?.[1]} go={go} />;
+  else if (route === '/admin/mejlmallar' || detailEmail) page = <EmailSettingsView />;
   else if (route === '/admin/omdirigeringar' || detailRedirect) page = <RedirectsView id={detailRedirect?.[1]} go={go} rows={redirectRows} onRowsChange={setRedirectRows} />;
   else if (route === '/admin/papperskorg') page = <TrashView go={go} />;
   else if (route === '/admin/installningar/backup') page = <BackupView />;

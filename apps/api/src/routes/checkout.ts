@@ -3,6 +3,7 @@
  */
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { originFrom, queueOrderEmail } from '../lib/orderEmails.ts';
 import type { Db } from '../db/client.ts';
 import { CheckoutError, createOrder, orderByNumber, orderDetail, payTest, priceCheckout, UNPAID_MINUTES } from '../lib/orders.ts';
 
@@ -98,6 +99,7 @@ export function checkoutRoutes(db: Db) {
     if (!body.success) return c.json({ error: 'Ordern finns inte.' }, 404);
     try {
       const o = await payTest(db, c.req.param('number'), body.data.token);
+      queueOrderEmail(db, o.id, 'order_confirmation', originFrom(c));
       return c.json(publicOrder((await orderDetail(db, o.id))!));
     } catch (e) {
       return fail(c, e);

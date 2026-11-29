@@ -59,6 +59,11 @@ Miljövariabler:
 | `SITE_PASSWORD` | ett lösenord, så att testversionen inte är öppen för alla (användarnamn: `selfit`) |
 | `SEED_IF_EMPTY` | `true` |
 | `NODE_ENV` | `production` |
+| `SMTP_HOST` | `smtp.hostinger.com` (mejl till kunden, valfritt) |
+| `SMTP_PORT` | `465` |
+| `SMTP_USER` | e-postadressen som mejlen skickas från, t.ex. `order@selfit.se` |
+| `SMTP_PASS` | lösenordet till e-postadressen |
+| `PUBLIC_URL` | butikens adress, t.ex. `https://selfit.se` (valfritt, används i länkar i mejlen) |
 
 Hostinger skriver över filerna vid varje uppdatering, så testdatabasen nollställs och fylls med exempeldata igen. En riktig databas (MySQL hos Hostinger eller Postgres hos annan leverantör) behövs innan butiken tar emot riktiga order.
 

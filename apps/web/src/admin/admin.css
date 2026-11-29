@@ -730,3 +730,42 @@
 .admin-root .overview-units { flex: none; font-weight: 800; font-size: var(--fs-sm); }
 .admin-root .overview-top li button { flex: 1; min-width: 0; width: auto; }
 .admin-root .overview-grid { align-items: start; }
+
+/* ---------- Mejl i orderns historik ---------- */
+.admin-root .orders-email { margin: 2px 0 0; font-size: var(--fs-xs); }
+.admin-root .orders-email.good { color: var(--c-success); }
+.admin-root .orders-email.warn { color: var(--c-warning); }
+.admin-root .orders-email.bad { color: var(--c-danger); }
+.admin-root .orders-email-buttons { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+
+/* ---------- Mejl till kunden ---------- */
+.admin-root .email-setup ol { margin: var(--space-2) 0; padding-left: var(--space-5); display: grid; gap: var(--space-3); font-size: var(--fs-sm); line-height: var(--lh-snug); }
+.admin-root .email-setup p { margin: 0; font-size: var(--fs-sm); }
+.admin-root .email-setup code, .admin-root .email-env code { padding: 1px 6px; border-radius: 4px; background: var(--c-surface); border: 1px solid var(--c-border); font-size: 12px; }
+.admin-root .email-env { margin-top: var(--space-2); border-collapse: collapse; font-size: var(--fs-xs); }
+.admin-root .email-env td { padding: 4px var(--space-3) 4px 0; vertical-align: top; }
+.admin-root .email-facts { display: flex; flex-wrap: wrap; gap: var(--space-5); margin: 0; }
+.admin-root .email-facts dt { color: var(--c-muted); font-size: var(--fs-xs); }
+.admin-root .email-facts dd { margin: 2px 0 0; font-weight: 700; font-size: var(--fs-sm); }
+.admin-root .email-test { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--space-3); }
+.admin-root .email-test .admin-field { flex: 1; min-width: 220px; max-width: 360px; margin: 0; }
+.admin-root .email-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.admin-root .email-tabs button { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--c-border); border-radius: var(--radius-sm); background: var(--c-white); color: var(--c-text); cursor: pointer; font-size: var(--fs-sm); }
+.admin-root .email-tabs button:hover { border-color: var(--c-border-strong); }
+.admin-root .email-tabs button.is-on { border-color: var(--c-primary); box-shadow: 0 0 0 1px var(--c-primary); background: var(--c-primary-soft); }
+.admin-root .email-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: start; }
+@media (max-width: 1100px) { .admin-root .email-layout { grid-template-columns: 1fr; } }
+.admin-root .email-form { display: flex; flex-direction: column; gap: var(--space-3); }
+.admin-root .email-form > * + * { margin-top: 0; }
+.admin-root .email-form .admin-field { margin: 0; }
+.admin-root .email-form textarea { resize: vertical; min-height: 90px; font: inherit; }
+.admin-root .email-toggle { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--c-border); border-radius: var(--radius-sm); background: var(--c-surface); cursor: pointer; }
+.admin-root .email-toggle input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--c-primary); }
+.admin-root .email-toggle span { display: flex; flex-direction: column; gap: 2px; }
+.admin-root .email-toggle small { color: var(--c-muted); font-size: var(--fs-xs); }
+.admin-root .email-placeholders > div { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.admin-root .email-chip { padding: 3px 10px; border: 1px solid var(--c-primary-line, var(--c-border)); border-radius: var(--radius-pill); background: var(--c-primary-soft); color: var(--c-primary); font-size: var(--fs-xs); font-weight: 700; cursor: pointer; }
+.admin-root .email-chip:hover { background: var(--c-white); }
+.admin-root .email-preview-subject { display: flex; gap: var(--space-2); align-items: baseline; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--c-border); font-size: var(--fs-sm); }
+.admin-root .email-preview-subject span { color: var(--c-muted); font-size: var(--fs-xs); }
+.admin-root .email-preview-frame { display: block; width: 100%; height: 760px; border: 0; border-radius: 0 0 var(--radius-sm) var(--radius-sm); background: #f4f2f7; }

@@ -163,8 +163,9 @@ async function release(db: Db, orderId: string) {
 }
 
 const actorName = () => currentActor()?.name ?? 'Kund';
-const event = (db: Db, orderId: string, type: string, data: Record<string, unknown> | null = null, actor = actorName()) =>
+export const orderEvent = (db: Db, orderId: string, type: string, data: Record<string, unknown> | null = null, actor = actorName()) =>
   db.insert(s.orderEvents).values({ id: `oe_${randomBytes(6).toString('hex')}`, orderId, type, data, actor, createdAt: new Date().toISOString() });
+const event = orderEvent;
 
 // ---------------------------------------------------------------- Skapa order
 

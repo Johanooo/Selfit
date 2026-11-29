@@ -108,7 +108,7 @@ export function permissionsForApi(method: string, path: string): Permission[] | 
   // Översikten skickar bara de delar som rollen får se.
   if (is('/admin/overview')) return 'any';
   if (is('/admin/users')) return ['users'];
-  if (is('/admin/backup')) return ['settings'];
+  if (is('/admin/backup') || is('/admin/email')) return ['settings'];
   if (is('/admin/audit') || is('/admin/reports')) return ['reports'];
   if (is('/admin/trash')) return method === 'DELETE' ? ['purge'] : ['trash'];
   if (is('/admin/settings')) {
