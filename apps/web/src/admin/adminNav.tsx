@@ -19,9 +19,11 @@ const GROUP_ICONS: Record<string, string> = {
 
 type Group = (typeof navGroups)[number];
 
-export function AdminNav({ go, isActive, testPrefix, label }: { go: (path: string) => void; isActive: (path: string) => boolean; testPrefix: string; label: string }) {
-  const settings = navGroups.find((g) => g.label === 'Inställningar');
-  const main = navGroups.filter((g) => g !== settings);
+export function AdminNav({ go, isActive, allowed, testPrefix, label }: { go: (path: string) => void; isActive: (path: string) => boolean; allowed: (path: string) => boolean; testPrefix: string; label: string }) {
+  // Bara det rollen får se. Grupper utan några tillåtna sidor döljs helt.
+  const visible = navGroups.map((g) => ({ ...g, links: g.links.filter((l) => allowed(l.path)) })).filter((g) => g.links.length > 0);
+  const settings = visible.find((g) => g.label === 'Inställningar');
+  const main = visible.filter((g) => g !== settings);
   const testId = (path: string) => `${testPrefix}-${path.split('/').filter(Boolean).join('-')}`;
 
   const renderGroup = (g: Group) => {

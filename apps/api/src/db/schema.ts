@@ -496,3 +496,36 @@ export const trash = sqliteTable(
   },
   (t) => [index('trash_deleted_idx').on(t.deletedAt)],
 );
+
+// ---------- Användare i Admin ----------
+
+/**
+ * Användare som kan logga in i Admin. Rollen styr vad de får göra (web/src/data/adminRoles.ts).
+ * Lösenordet sparas bara som en hash (scrypt), aldrig i klartext. Det finns bara en superadmin.
+ */
+export const adminUsers = sqliteTable('admin_users', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  role: text('role', { enum: ['superadmin', 'admin', 'katalog', 'kundservice', 'lager'] }).notNull(),
+  passwordHash: text('password_hash').notNull(),
+  /** Tillfälligt lösenord från superadmin: måste bytas vid nästa inloggning. */
+  mustChangePassword: integer('must_change_password', { mode: 'boolean' }).notNull().default(false),
+  active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  lastLoginAt: text('last_login_at'),
+  createdAt: createdAt(),
+});
+
+/** Inloggningar. Kakan innehåller en slumpad nyckel; här sparas bara dess hash. */
+export const adminSessions = sqliteTable(
+  'admin_sessions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    lastSeenAt: text('last_seen_at').notNull(),
+    userAgent: text('user_agent').notNull().default(''),
+    createdAt: createdAt(),
+  },
+  (t) => [index('admin_sessions_user_idx').on(t.userId)],
+);

@@ -60,7 +60,6 @@ export const DEMO_ROUTES: { prefix: string; note: string }[] = [
   { prefix: '/admin/rapporter', note: 'Rapporterna räknas på riktiga ordrar när kassan finns.' },
   { prefix: '/admin/mejlmallar', note: 'Mejlmallarna sparas inte än. De byggs med kassan.' },
   { prefix: '/admin/omdirigeringar', note: 'Omdirigeringarna sparas inte och används inte av butiken än.' },
-  { prefix: '/admin/installningar/roller', note: 'Användare och behörigheter byggs med admin-inloggningen.' },
 ];
 
 export const demoNoteFor = (route: string) => (route === '/admin' || route === '/admin/' ? 'Siffrorna på översikten är exempel tills kassan och lagret finns.' : DEMO_ROUTES.find((d) => route === d.prefix || route.startsWith(`${d.prefix}/`))?.note);

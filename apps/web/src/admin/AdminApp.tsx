@@ -36,6 +36,9 @@ import { BackupView } from './backupView';
 import { BrandingAdminView } from './brandingView';
 import { AdminNav } from './adminNav';
 import { DemoBanner, demoNoteFor } from './adminUi';
+import { AdminAuthGate, useAdminUser } from './auth';
+import { AccountView, UsersView } from './usersView';
+import { permissionForRoute } from '@/data/adminRoles';
 import { MediaLibraryView } from './mediaLibraryView';
 import { OperationsProvider, useOperations, balance, batchStatus, money } from './operationsModel';
 import { OperationalOrders, OperationalOrderDetail, OperationalReturns, ManualOrderForm, PickPackView } from './operationsOrders';
@@ -493,13 +496,20 @@ function Discounts({ notify }: { notify: (s: string) => void }) {
 
 /** Inställningar → Moms och pant, och Användare och behörigheter. Samma sidhuvud som övriga sidor. */
 function Settings({ section, notify }: { notify: (s: string) => void; section?: string; go: (path: string) => void }) {
-  if (section === 'roller') return <><Heading kicker="Inställningar" title="Användare och behörigheter" description="Vem som får logga in i Admin och vad de får göra." />
-    <Panel title="Roller och behörigheter" subtitle="Exempelanvändare"><Table headers={['Namn', 'E-post', 'Katalog', 'Support', 'Ekonomi', 'Administration', 'Roll']} testId="table-roles"><tr><td>Ella Svensson</td><td>ella@selfit.se</td>{['check-ella-catalog', 'check-ella-support', 'check-ella-finance', 'check-ella-admin'].map((id, i) => <td key={id}><input type="checkbox" defaultChecked={i < 2} aria-label={`Behörighet ${['katalog', 'support', 'ekonomi', 'administration'][i]} för Ella Svensson`} data-testid={id} /></td>)}<td>Support</td></tr><tr><td>Martin Holm</td><td>martin@selfit.se</td>{['check-martin-catalog', 'check-martin-support', 'check-martin-finance', 'check-martin-admin'].map((id, i) => <td key={id}><input type="checkbox" defaultChecked={i !== 1} aria-label={`Behörighet ${['katalog', 'support', 'ekonomi', 'administration'][i]} för Martin Holm`} data-testid={id} /></td>)}<td>Administratör</td></tr></Table><div className="admin-panel-body"><Button small onClick={() => notify('Rollinställningar sparades lokalt.')} testId="button-save-roles">Spara behörigheter</Button><Button small onClick={() => notify('Dialog för ny medarbetare öppnades.')} testId="button-add-role-user">＋ Lägg till medarbetare</Button></div></Panel></>;
+  if (section === 'roller') return <UsersView />;
   if (section === 'frakt') return <ShippingSettingsView />;
   return <><Heading kicker="Inställningar" title="Moms och pant" description="Momssatser per produkttyp och pantbelopp. Ändras från ett datum, så att gamla ordrar behåller sina belopp." /><TaxSettingsView /></>;
 }
 
+/** Visas när rollen inte får öppna sidan. */
+function NoAccess({ go }: { go: (path: string) => void }) {
+  return <section className="admin-panel admin-no-access" data-testid="panel-no-access"><h1>Du har inte behörighet till den här sidan</h1><p>Din roll får inte se eller ändra det här. Behöver du komma åt det, fråga en superadmin.</p><Button onClick={() => go('/admin')} testId="button-no-access-home">Till översikten</Button></section>;
+}
+
 function AdminWorkspace() {
+  const auth = useAdminUser();
+  /** Får den inloggade se sidan? (Servern kontrollerar också varje anrop.) */
+  const allowed = (path: string) => { const p = permissionForRoute(path.split('?')[0]); return p === null || auth.can(p); };
   const { state: operations, commit } = useOperations();
   const [location, setLocation] = useLocation();
   const search = useSearch();
@@ -547,7 +557,6 @@ function AdminWorkspace() {
     });
   };
   const route = location.replace(/\/$/, '') || '/admin';
-  if (route === '/admin/logga-in') return <Login onSubmit={() => undefined} />;
   const searchTerm = globalSearch.trim().toLocaleLowerCase('sv-SE');
   const matchingProducts = searchTerm
     ? realProducts.filter((product) => `${product.name} ${product.brand} ${product.slug}`.toLocaleLowerCase('sv-SE').includes(searchTerm)).slice(0, 6)
@@ -632,7 +641,10 @@ function AdminWorkspace() {
   else if (route === '/admin/innehall/topprad') page = <NavigationAdminView />;
   else if (route === '/admin/innehall/logga') page = <BrandingAdminView />;
   else if (route === '/admin/installningar' || settingsSection) page = <Settings section={settingsSection?.[1]} notify={notify} go={go} />;
+  else if (route === '/admin/konto') page = <AccountView />;
   else page = <Dashboard go={go} notice={notice} setNotice={notify} />;
+  // Sidor som rollen inte får se.
+  if (!allowed(route)) page = <NoAccess go={go} />;
   const detailLabel = ({ '/admin/order/ny': 'Ny manuell order', '/admin/inkop/ny': 'Ny inköpsorder', '/admin/flyttar/ny': 'Ny lagerflytt', '/admin/inventering/ny': 'Starta inventering' } as Record<string, string>)[route] ?? detailTitles[route]
     ?? (detailStock ? operations.variants.find((v) => v.sku === decodeURIComponent(detailStock[1]))?.sku ?? 'Variant'
       : detailMedia ? mediaItems.find((item) => item.id === detailMedia[1])?.name ?? 'Bild'
@@ -644,8 +656,8 @@ function AdminWorkspace() {
                 : genericDetail ? readRowDetail(decodeURIComponent(genericDetail[1]))?.title ?? 'Detaljer'
                   : decodeURIComponent(route.split('/').at(-1) ?? 'Detaljer'));
   return <AdminNavigationContext.Provider value={go}><div className="admin-root"><div className="admin-shell">
-    <aside className="admin-sidebar"><div className="admin-brand"><button type="button" className="admin-brand-logo" onClick={() => go('/admin')} aria-label="SELFIT administration, till översikten" data-testid="link-admin-logo"><img src={brandLogoSrc()} alt="" /></button><small>Administration</small></div><AdminNav go={go} isActive={isActive} testPrefix="nav" label="Administrationsmeny" /></aside>
-    {mobileOpen && <div id="admin-mobile-navigation" className="admin-sidebar admin-mobile-sidebar"><AdminNav go={go} isActive={isActive} testPrefix="mobile-nav" label="Mobilmeny" /></div>}
+    <aside className="admin-sidebar"><div className="admin-brand"><button type="button" className="admin-brand-logo" onClick={() => go('/admin')} aria-label="SELFIT administration, till översikten" data-testid="link-admin-logo"><img src={brandLogoSrc()} alt="" /></button><small>Administration</small></div><AdminNav go={go} isActive={isActive} allowed={allowed} testPrefix="nav" label="Administrationsmeny" /></aside>
+    {mobileOpen && <div id="admin-mobile-navigation" className="admin-sidebar admin-mobile-sidebar"><AdminNav go={go} isActive={isActive} allowed={allowed} testPrefix="mobile-nav" label="Mobilmeny" /></div>}
     <div className="admin-workspace"><header className="admin-topbar">
       <div className="admin-topbar-left"><Button small className="admin-mobile-menu-button" onClick={() => setMobileOpen(!mobileOpen)} testId="button-mobile-menu" ariaLabel="Visa eller dölj meny" ariaExpanded={mobileOpen} ariaControls={mobileOpen ? 'admin-mobile-navigation' : undefined}>Meny</Button><span>SELFIT · administration</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
       <form className="admin-top-search" role="search" onSubmit={submitGlobalSearch}>
@@ -657,10 +669,11 @@ function AdminWorkspace() {
           {matchingProducts.length === 0 && matchingOrders.length === 0 && <p role="status">Inga produkter matchar sökningen.</p>}
         </div>}
       </form>
-      <div className="admin-topbar-right"><a className="admin-btn small" href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`} target="_blank" rel="noopener" data-testid="link-open-store">Öppna butiken ↗</a></div>
+      <div className="admin-topbar-right"><a className="admin-btn small" href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`} target="_blank" rel="noopener" data-testid="link-open-store">Öppna butiken ↗</a><button type="button" className="admin-user" onClick={() => go('/admin/konto')} title="Mitt konto" data-testid="button-my-account"><span className="admin-user-avatar" aria-hidden="true">{auth.user.name.trim().charAt(0).toUpperCase()}</span><span className="admin-user-text"><strong>{auth.user.name}</strong><small>{auth.user.roleName}</small></span></button><button type="button" className="admin-btn small" onClick={() => void auth.logout()} data-testid="button-logout">Logga ut</button></div>
     </header><main className="admin-content">{detailParent && !route.startsWith('/admin/produkter/') && !route.startsWith('/admin/rabatter/') && !route.startsWith('/admin/kampanjer/') && <div className="admin-detail-navigation"><button type="button" className="admin-btn" onClick={back} data-testid="button-detail-back">← Tillbaka</button><nav aria-label="Brödsmulor"><a href={backPath} onClick={(event) => { event.preventDefault(); back(); }}>{parentLabel}</a><span aria-hidden="true"> / </span><span aria-current="page">{detailLabel}</span></nav></div>}{notice && <div className="admin-inline-message" role="status" data-testid="status-global-notice">{notice}</div>}{demoNoteFor(route) && <DemoBanner note={demoNoteFor(route)!} />}{page}</main></div>
   </div></div></AdminNavigationContext.Provider>;
 }
 
-export function AdminApp() { return <OperationsProvider><AdminWorkspace /></OperationsProvider>; }
+/** Hela Admin kräver inloggning. Rollen styr menyn och vilka sidor som går att öppna. */
+export function AdminApp() { return <AdminAuthGate><OperationsProvider><AdminWorkspace /></OperationsProvider></AdminAuthGate>; }
 export default AdminApp;

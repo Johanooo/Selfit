@@ -558,3 +558,44 @@
 .admin-root .admin-demo-banner { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid #f1d58a; border-radius: var(--radius-sm); background: #fff8e1; color: #6b4e00; font-size: var(--fs-xs); }
 .admin-root .admin-demo-banner strong { text-transform: uppercase; letter-spacing: 0.04em; }
 .admin-root .admin-nav-demo { margin-left: auto; padding: 0 6px; border-radius: 999px; background: #fff3cd; color: #8a6100; font-size: 10px; font-weight: 700; }
+
+/* ---------- Inloggning och användare ---------- */
+.auth-page { min-height: 100dvh; display: grid; place-items: center; padding: var(--space-5); background: var(--c-surface, #f6f4f9); }
+.auth-card { width: min(420px, 100%); background: #fff; border: 1px solid var(--c-border); border-radius: 16px; padding: 32px; box-shadow: 0 12px 40px rgba(0,0,0,.06); display: grid; gap: var(--space-3); }
+.auth-logo { width: 140px; height: auto; }
+.auth-card h1 { margin: 0; font: 800 var(--fs-lg)/var(--lh-tight) var(--font-display); }
+.auth-form { display: grid; gap: var(--space-3); }
+.auth-form label { display: grid; gap: 6px; font-weight: 650; font-size: var(--fs-sm); }
+.auth-form input { font: inherit; padding: 10px 12px; border: 1px solid var(--c-border-strong); border-radius: 10px; }
+.auth-form button[type="submit"] { font: inherit; font-weight: 750; padding: 12px; border: 0; border-radius: 10px; background: var(--c-primary); color: var(--c-on-primary); cursor: pointer; }
+.auth-form button[type="submit"]:disabled { opacity: .6; }
+.auth-link { background: none; border: 0; color: var(--c-muted); text-decoration: underline; cursor: pointer; font: inherit; justify-self: center; }
+.auth-muted, .auth-hint { margin: 0; color: var(--c-muted); font-size: var(--fs-xs); font-weight: 500; }
+.auth-error { margin: 0; color: #b42318; font-weight: 650; font-size: var(--fs-sm); }
+.auth-note { margin: 0; color: var(--c-primary); font-weight: 650; font-size: var(--fs-sm); }
+.admin-root .admin-topbar-right { display: flex; align-items: center; gap: var(--space-2); }
+.admin-root .admin-user { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: 10px; background: none; cursor: pointer; text-align: left; }
+.admin-root .admin-user:hover { background: var(--c-primary-soft); }
+.admin-root .admin-user-avatar { width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center; background: var(--c-primary); color: var(--c-on-primary); font-weight: 800; font-size: 13px; }
+.admin-root .admin-user-text { display: grid; line-height: 1.15; }
+.admin-root .admin-user-text strong { font-size: var(--fs-xs); }
+.admin-root .admin-user-text small { color: var(--c-muted); font-size: 11px; }
+.admin-root .admin-no-access { padding: var(--space-6); display: grid; gap: var(--space-3); justify-items: start; }
+.admin-root .admin-no-access h1 { margin: 0; font: 800 var(--fs-lg)/var(--lh-tight) var(--font-display); }
+.admin-root .users-form { display: grid; gap: var(--space-3); padding: var(--space-4); }
+.admin-root .users-roles { display: grid; gap: var(--space-2); border: 0; padding: 0; margin: 0; }
+.admin-root .users-role-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 10px; cursor: pointer; }
+.admin-root .users-role-option span { display: grid; gap: 2px; }
+.admin-root .users-role-option small { color: var(--c-muted); font-weight: 500; }
+.admin-root .users-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.admin-root .users-you { margin-left: 8px; }
+.admin-root .users-super { background: var(--c-primary); color: var(--c-on-primary); }
+.admin-root .users-role-select { min-width: 140px; }
+.admin-root .users-temp { display: grid; gap: 8px; margin-bottom: var(--space-4); padding: var(--space-4); border: 1px solid #b7e1c1; border-radius: var(--radius-sm); background: #effaf2; }
+.admin-root .users-temp code { font-size: 20px; font-weight: 800; letter-spacing: .06em; }
+.admin-root .users-temp p { margin: 0; font-size: var(--fs-xs); }
+.admin-root .users-role-list { margin: 0; padding: var(--space-4); list-style: none; display: grid; gap: var(--space-2); }
+.admin-root .users-role-list li { display: grid; grid-template-columns: 130px 1fr; gap: var(--space-3); font-size: var(--fs-sm); }
+.admin-root .admin-topbar-right > * { white-space: nowrap; flex: none; }
+.admin-root .admin-topbar-left { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 1100px) { .admin-root .admin-user-text { display: none; } }

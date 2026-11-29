@@ -29,7 +29,8 @@ beforeAll(async () => {
   await seed(db);
   await syncReferenceData(db);
   await syncTaxonomy(db);
-  app = createApp(db);
+  // Resten av API:t testas utan inloggning. Inloggning och roller testas för sig längst ner.
+  app = createApp(db, { adminAuth: false });
 });
 
 const get = async (path: string) => {
@@ -959,5 +960,98 @@ describe('Admin: kategori på exempelprodukter', () => {
     }
     const one = (await get(`/admin/products/${list.find((p) => p.slug === 'c-vitamin-brus').id}`)).body;
     expect(one.subcategory).toBe(shop.find((p: any) => p.slug === 'c-vitamin-brus').subcategory);
+  });
+});
+
+
+describe('inloggning och roller', () => {
+  let auth: ReturnType<typeof createApp>;
+  const jar = new Map<string, string>(); // en kaka per "webbläsare"
+  const call = async (who: string, method: string, path: string, body?: unknown, extra: Record<string, string> = {}) => {
+    const headers: Record<string, string> = { ...extra };
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (jar.get(who)) headers.cookie = jar.get(who)!;
+    const res = await auth.request(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const cookie = res.headers.get('set-cookie');
+    if (cookie) jar.set(who, cookie.split(';')[0]);
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  beforeAll(() => {
+    auth = createApp(db);
+    process.env.SITE_PASSWORD = 'sajtlosen';
+  });
+
+  it('stoppar Admin utan inloggning, men butiken fungerar', async () => {
+    expect((await call('x', 'GET', '/admin/products')).status).toBe(401);
+    expect((await call('x', 'PUT', '/admin/settings/company', {})).status).toBe(401);
+    expect((await call('x', 'GET', '/storefront/products')).status).toBe(200);
+    expect((await call('x', 'GET', '/admin/setup-status')).body).toMatchObject({ needsSetup: true, needsCode: true });
+  });
+
+  it('skapar första superadmin med sajtens lösenord, men bara en gång', async () => {
+    const bad = await call('johan', 'POST', '/admin/setup', { name: 'Johan', email: 'johan@selfit.se', password: 'ett-langt-losenord', code: 'fel' });
+    expect(bad.status).toBe(403);
+    const weak = await call('johan', 'POST', '/admin/setup', { name: 'Johan', email: 'johan@selfit.se', password: 'kort', code: 'sajtlosen' });
+    expect(weak.body.error).toMatch(/minst 10/);
+    const ok = await call('johan', 'POST', '/admin/setup', { name: 'Johan', email: 'Johan@Selfit.se', password: 'ett-langt-losenord', code: 'sajtlosen' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.user).toMatchObject({ email: 'johan@selfit.se', role: 'superadmin' });
+    expect((await call('johan', 'GET', '/admin/me')).body.user.name).toBe('Johan');
+    expect((await call('x', 'POST', '/admin/setup', { name: 'Fuffens', email: 'f@x.se', password: 'ett-langt-losenord', code: 'sajtlosen' })).status).toBe(409);
+  });
+
+  it('superadmin skapar en Katalog-användare som måste byta sitt tillfälliga lösenord', async () => {
+    const created = await call('johan', 'POST', '/admin/users', { name: 'Kim', email: 'kim@selfit.se', role: 'katalog' });
+    expect(created.status).toBe(200);
+    const temp = created.body.temporaryPassword as string;
+    expect(temp).toMatch(/^\w{4}-\w{4}-\w{4}$/);
+    expect((await call('johan', 'POST', '/admin/users', { name: 'Kim 2', email: 'kim@selfit.se', role: 'admin' })).status).toBe(409);
+    expect((await call('johan', 'POST', '/admin/users', { name: 'Hacker', email: 'h@selfit.se', role: 'superadmin' })).status).toBe(400); // bara en superadmin
+
+    expect((await call('kim', 'POST', '/admin/login', { email: 'kim@selfit.se', password: 'fel' })).status).toBe(401);
+    expect((await call('kim', 'POST', '/admin/login', { email: 'KIM@selfit.se', password: temp })).status).toBe(200);
+    expect((await call('kim', 'GET', '/admin/products')).body.mustChangePassword).toBe(true);
+    expect((await call('kim', 'PUT', '/admin/account', { currentPassword: temp, newPassword: 'kims-nya-losenord' })).status).toBe(200);
+    expect((await call('kim', 'GET', '/admin/products')).status).toBe(200);
+  });
+
+  it('Katalog får ändra produkter och priser, men inte rabatter, inställningar, backup eller användare', async () => {
+    const list = (await call('kim', 'GET', '/admin/products')).body as any[];
+    const p = (await call('kim', 'GET', `/admin/products/${list.find((x) => x.slug === 'shaker-600').id}`)).body;
+    p.variants[0].price = 119;
+    expect((await call('kim', 'PUT', `/admin/products/${p.id}`, p)).status).toBe(200);
+    expect((await call('kim', 'PUT', '/admin/settings/navigation', (await call('kim', 'GET', '/settings')).body.navigation)).status).toBe(200); // innehåll
+    expect((await call('kim', 'POST', '/admin/discounts', { method: 'code', code: 'KIM10', kind: 'order', value: 10, startsAt: '2026-01-01T00:00:00Z' })).status).toBe(403);
+    expect((await call('kim', 'PUT', '/admin/settings/company', {})).status).toBe(403);
+    expect((await call('kim', 'GET', '/admin/backup/info')).status).toBe(403);
+    expect((await call('kim', 'GET', '/admin/users')).status).toBe(403);
+    expect((await call('kim', 'DELETE', '/admin/trash')).status).toBe(403);
+    // Ändringsloggen visar vem som ändrade priset.
+    const log = (await call('johan', 'GET', '/admin/audit')).body as any[];
+    expect(log.find((r) => r.object.includes('Shaker')).actor).toBe('Kim');
+  });
+
+  it('superadmin kan inte tas bort eller ändras av någon, och en avstängd användare loggas ut direkt', async () => {
+    const users = (await call('johan', 'GET', '/admin/users')).body.users as any[];
+    const johan = users.find((u) => u.role === 'superadmin');
+    const kim = users.find((u) => u.email === 'kim@selfit.se');
+    expect((await call('johan', 'DELETE', `/admin/users/${johan.id}`)).status).toBe(403);
+    expect((await call('johan', 'PUT', `/admin/users/${johan.id}`, { role: 'admin' })).status).toBe(403);
+    expect((await call('johan', 'PUT', `/admin/users/${kim.id}`, { active: false })).status).toBe(200);
+    expect((await call('kim', 'GET', '/admin/products')).status).toBe(401);
+    expect((await call('kim', 'POST', '/admin/login', { email: 'kim@selfit.se', password: 'kims-nya-losenord' })).status).toBe(403);
+  });
+
+  it('stoppar ändringar från andra webbplatser och för många felaktiga försök', async () => {
+    expect((await call('johan', 'PUT', '/admin/settings/navigation', {}, { origin: 'https://evil.example', host: 'localhost' })).status).toBe(403);
+    for (let i = 0; i < 5; i++) await call('y', 'POST', '/admin/login', { email: 'johan@selfit.se', password: 'gissning' });
+    const blocked = await call('y', 'POST', '/admin/login', { email: 'johan@selfit.se', password: 'ett-langt-losenord' });
+    expect(blocked.status).toBe(429);
+  });
+
+  it('loggar ut', async () => {
+    expect((await call('johan', 'POST', '/admin/logout')).status).toBe(200);
+    expect((await call('johan', 'GET', '/admin/products')).status).toBe(401);
+    delete process.env.SITE_PASSWORD;
   });
 });

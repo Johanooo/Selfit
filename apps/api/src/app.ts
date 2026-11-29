@@ -15,15 +15,22 @@ import { discountRoutes } from './routes/discounts.ts';
 import { campaignRoutes } from './routes/campaigns.ts';
 import { trashRoutes } from './routes/trash.ts';
 import { backupRoutes } from './routes/backup.ts';
+import { adminUserRoutes } from './routes/adminUsers.ts';
+import { requireAdmin } from './lib/adminAuth.ts';
 import { pageRoutes } from './routes/pages.ts';
 import { settingsRoutes } from './routes/settings.ts';
 import { taxRoutes } from './routes/tax.ts';
 import { taxonomyRoutes } from './routes/taxonomy.ts';
 import { syncVatClasses } from './routes/adminProducts.ts';
 
-export function createApp(db: Db) {
+/**
+ * adminAuth: kräv inloggning och rätt roll för /api/admin/*. Alltid på i den riktiga servern;
+ * testerna kan stänga av den för att testa resten av API:t för sig.
+ */
+export function createApp(db: Db, opts: { adminAuth?: boolean } = {}) {
   const app = new Hono().basePath('/api');
   if (process.env.NODE_ENV !== 'test') app.use(logger());
+  if (opts.adminAuth !== false) app.use('/admin/*', requireAdmin(db));
   /** Visar att servern lever och sedan när databasen funnits (för att se att den överlever uppdateringar). */
   app.get('/health', async (c) => {
     const [row] = await db.select().from(s.siteSettings).where(eq(s.siteSettings.key, '_meta'));
@@ -42,6 +49,7 @@ export function createApp(db: Db) {
   // Kategorier och produkttyper som läggs tillbaka ska också rätta momsen.
   app.route('/', trashRoutes(db, () => syncVatClasses(db)));
   app.route('/', backupRoutes(db));
+  app.route('/', adminUserRoutes(db));
   app.route('/', taxRoutes(db));
   // Ändras momsen på en produkttyp rättas varianterna direkt.
   app.route('/', taxonomyRoutes(db, () => syncVatClasses(db)));
