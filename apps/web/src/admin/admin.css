@@ -644,3 +644,16 @@
 .admin-root .stock-hit-empty { padding: 8px 10px; font-size: var(--fs-sm); }
 .admin-root .stock-picked { display: flex; justify-content: space-between; gap: var(--space-3); align-items: center; padding: 8px 10px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface, #faf9fc); font-size: var(--fs-sm); }
 .admin-root .stock-search .admin-control { width: 100%; }
+
+/* ---------- Luft mellan rutor (samma överallt) ----------
+ * Rutor, rader och kort som följer efter varandra på en sida får alltid 16 px mellanrum.
+ * Sidhuvudet har redan större avstånd under sig; marginaler slås ihop så det blir inte dubbelt.
+ */
+.admin-root .admin-content > * + *,
+.admin-root .admin-content > form > * + *,
+.admin-root .admin-content > div:not([class]) > * + *,
+.admin-root .pf > * + * { margin-top: var(--space-4); }
+/* Listor med rutor (kategorier, produkttyper, vanliga frågor): lite mer luft. */
+.admin-root .faq-admin-list, .admin-root .type-list, .admin-root .cat-tree { gap: var(--space-3); }
+/* Rutor i ett rutnät ska aldrig nudda varandra. */
+.admin-root .admin-grid { row-gap: var(--space-4); }
