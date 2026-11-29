@@ -1166,6 +1166,16 @@ describe('rapporter', () => {
     expect((await send('GET', `/admin/reports?from=${yesterday}&to=${yesterday}`)).body.totals.orders).toBe(0);
   });
 
+  it('översikten visar att skicka, dagens försäljning och mest sålda', async () => {
+    const ov = (await send('GET', '/admin/overview')).body;
+    expect(ov.orders.toShip).toBeGreaterThanOrEqual(1);
+    expect(ov.orders.queue[0]).toHaveProperty('number');
+    expect(ov.sales.today.orders).toBeGreaterThanOrEqual(1);
+    expect(ov.sales.series).toHaveLength(14);
+    expect(ov.sales.top.some((t: any) => t.variantId === 'pwo-plus-mango-passion-6')).toBe(true);
+    expect(ov.stock).toHaveProperty('lowCount');
+  });
+
   it('nekar för lång period', async () => {
     expect((await send('GET', '/admin/reports?from=2020-01-01&to=2026-01-01')).status).toBe(400);
   });
@@ -1220,6 +1230,12 @@ describe('inloggning och roller', () => {
     expect((await call('kim', 'GET', '/admin/products')).body.mustChangePassword).toBe(true);
     expect((await call('kim', 'PUT', '/admin/account', { currentPassword: temp, newPassword: 'kims-nya-losenord' })).status).toBe(200);
     expect((await call('kim', 'GET', '/admin/products')).status).toBe(200);
+    // Katalog ser översikten men inte ordrar, försäljning eller inköpspris.
+    const ov = (await call('kim', 'GET', '/admin/overview')).body;
+    expect(ov.today).toBeTruthy();
+    expect(ov.orders).toBeUndefined();
+    expect(ov.sales).toBeUndefined();
+    expect((await call('kim', 'GET', '/admin/reports')).status).toBe(403);
   });
 
   it('Katalog får ändra produkter och priser, men inte rabatter, inställningar, backup eller användare', async () => {

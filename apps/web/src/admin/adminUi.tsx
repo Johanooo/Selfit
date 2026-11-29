@@ -57,7 +57,7 @@ export const DEMO_ROUTES: { prefix: string; note: string }[] = [
   { prefix: '/admin/omdirigeringar', note: 'Omdirigeringarna sparas inte och används inte av butiken än.' },
 ];
 
-export const demoNoteFor = (route: string) => (route === '/admin' || route === '/admin/' ? 'Siffrorna på översikten är exempel tills kassan och lagret finns.' : DEMO_ROUTES.find((d) => route === d.prefix || route.startsWith(`${d.prefix}/`))?.note);
+export const demoNoteFor = (route: string) => (DEMO_ROUTES.find((d) => route === d.prefix || route.startsWith(`${d.prefix}/`))?.note);
 
 export function DemoBanner({ note }: { note: string }) {
   return (

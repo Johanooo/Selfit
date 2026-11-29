@@ -105,6 +105,8 @@ export function permissionsForApi(method: string, path: string): Permission[] | 
   const read = method === 'GET' || method === 'HEAD';
   const is = (prefix: string) => p === prefix || p.startsWith(`${prefix}/`);
 
+  // Översikten skickar bara de delar som rollen får se.
+  if (is('/admin/overview')) return 'any';
   if (is('/admin/users')) return ['users'];
   if (is('/admin/backup')) return ['settings'];
   if (is('/admin/audit') || is('/admin/reports')) return ['reports'];

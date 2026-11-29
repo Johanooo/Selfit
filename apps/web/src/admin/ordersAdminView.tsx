@@ -50,7 +50,8 @@ function StatusBadge({ state }: { state: State }) {
 export function OrdersListView({ go }: { go: (path: string) => void }) {
   const [rows, setRows] = useState<OrderRow[] | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'all' | State>('to_ship');
+  const wanted = new URLSearchParams(window.location.search).get('flik') as State | 'all' | null;
+  const [tab, setTab] = useState<'all' | State>(wanted ?? 'to_ship');
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -58,7 +59,7 @@ export function OrdersListView({ go }: { go: (path: string) => void }) {
       .then((r) => {
         setRows(r);
         // Finns inget att skicka: visa alla i stället för en tom lista.
-        if (!r.some((o) => o.state === 'to_ship')) setTab('all');
+        if (!wanted && !r.some((o) => o.state === 'to_ship')) setTab('all');
       })
       .catch((e: Error) => setError(e.message));
   }, []);

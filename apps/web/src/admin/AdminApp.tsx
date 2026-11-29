@@ -40,6 +40,7 @@ import { AccountView, UsersView } from './usersView';
 import { CustomerDetailView2, CustomersListView, OrderDetailView, OrdersListView } from './ordersAdminView';
 import { CountView, ReceiptsView, StockDetailView, StockListView } from './stockViews';
 import { ReportsView } from './reportsView';
+import { OverviewView } from './overviewView';
 import { permissionForRoute } from '@/data/adminRoles';
 import { MediaLibraryView } from './mediaLibraryView';
 import { OperationsProvider, useOperations, balance, batchStatus, money } from './operationsModel';
@@ -106,37 +107,6 @@ function Login({ onSubmit }: { onSubmit: () => void }) {
     <aside className="admin-login-aside"><div className="admin-login-brand"><span>S</span> SELFIT · administration</div><div className="admin-login-manifesto"><p className="eyebrow">Operativt nav</p><h1>Ordning i varje leverans.</h1><p>En samlad arbetsyta för katalog, order och lager. Byggd för tydliga beslut och lugna arbetsdagar.</p></div><small>Intern arbetsyta · Sverige</small></aside>
     <section className="admin-login-main"><form className="admin-login-card" onSubmit={(e) => { e.preventDefault(); setSubmitted(true); onSubmit(); }}><p className="admin-kicker">Säker inloggning</p><h2>Välkommen tillbaka</h2><p>Ange dina uppgifter och verifieringskod för att fortsätta.</p><div className="admin-login-fields"><label htmlFor="login-email">E-post<input id="login-email" type="email" autoComplete="username" required placeholder="namn@selfit.se" data-testid="input-login-email" /></label><label htmlFor="login-password">Lösenord<input id="login-password" type="password" autoComplete="current-password" required placeholder="Minst 8 tecken" data-testid="input-login-password" /></label><label htmlFor="login-code">Tvåstegskod<input id="login-code" type="text" inputMode="numeric" autoComplete="one-time-code" required minLength={6} maxLength={6} placeholder="6-siffrig kod" data-testid="input-login-code" /></label><button className="admin-btn primary" type="submit" data-testid="button-login-submit">Logga in</button></div>{submitted && <div className="admin-login-note" role="status" data-testid="status-login">Prototyp: uppgifterna har kontrollerats lokalt. Ingen session skapas.</div>}<div className="admin-login-note">Prototypmiljö — inga uppgifter skickas eller sparas.</div></form></section>
   </main>;
-}
-
-function Dashboard({ go, notice, setNotice }: { go: (path: string) => void; notice: string; setNotice: (s: string) => void }) {
-  const { state } = useOperations();
-  const paused = state.orders.filter((o) => o.status === 'Pausad').length;
-  const proposals = state.policies.filter((p) => balance(state, p.sku, p.warehouse).available < p.point).length;
-  const short = state.batches.filter((b) => batchStatus(state, b) === 'Kortdaterad' && b.quantity > 0).length;
-  return <>
-    <Heading kicker="Tisdag 24 november 2026" title="Dagens läge" description="En snabb överblick över det som behöver uppmärksamhet." actions={<><Button onClick={() => go('/admin/kunder')} testId="button-dashboard-customers">Kunder</Button><Button kind="quiet" onClick={() => setNotice('Översikten uppdaterades från den lokala exempeldatan.')} testId="button-refresh-overview">Uppdatera läge</Button></>} />
-    {notice && <div className="admin-inline-message" role="status" data-testid="status-notice">{notice}</div>}
-    <div className="admin-grid three">{[{ label: 'Pausade order', value: paused, href: '/admin/order?status=pausad' }, { label: 'Inköpsförslag', value: proposals, href: '/admin/inkop?flik=forslag' }, { label: 'Partier som snart går ut', value: short, href: '/admin/partier?status=kortdaterad' }].map((item) => <button key={item.label} className="ops-summary-link" onClick={() => go(item.href)}><span>{item.label}</span><strong>{item.value}</strong><span>Visa och hantera →</span></button>)}</div>
-    <div className="admin-grid three admin-stat-grid">
-      {[['Nya ordrar', '28', '+6 sedan 09:00'], ['Att plocka', '14', '3 väntar på betalning'], ['Nettoomsättning', '18 420 kr', '31 ordrar idag']].map(([label, value, foot]) => <div className="admin-panel admin-stat" key={label}><span className="admin-stat-label">{label}</span><strong>{value}</strong><div className="admin-stat-foot"><span className="admin-stat-mark">↗</span> {foot}</div></div>)}
-    </div>
-    <div className="admin-grid dashboard">
-      <Panel title="Plockkö" subtitle="Ordrar som behöver hanteras nu" action={<Button small onClick={() => go('/admin/order')} testId="button-all-orders">Alla ordrar</Button>}>
-        <Table headers={['Order', 'Kund', 'Summa', 'Status']} testId="table-picking-queue">
-          {state.orders.filter((o) => ['Att plocka', 'Packas'].includes(o.status)).slice(0, 4).map((o) => <tr key={o.id} data-row-href={`/admin/order/${o.id}`}><td><button className="admin-btn quiet small" onClick={() => go(`/admin/order/${o.id}`)} data-testid={`link-order-${o.id}`}>{o.id}</button></td><td>{o.email.split('@')[0]}</td><td className="num">{o.amount} kr</td><td><Status testId={`status-order-${o.id}`}>{o.status}</Status></td></tr>)}
-        </Table>
-      </Panel>
-      <div className="admin-grid">
-        <Panel title="Lagersynk" subtitle="Senaste aktivitet från anslutna lager">
-          <div className="admin-metric-line"><span>DSV 3PL</span><Status testId="status-sync-dsv">Synkad</Status></div><div className="admin-metric-line"><span>Senaste synk</span><strong>10:32</strong></div><div className="admin-metric-line"><span>Felkö</span><Status testId="status-sync-errors">2 fel</Status></div><div className="admin-actions admin-metric-actions"><Button small onClick={() => go('/admin/lager')} testId="button-open-warehouse">Öppna lagerstatus</Button></div>
-        </Panel>
-        <Panel title="Lågt lagersaldo" subtitle="Varianter under miniminivå" action={<Button small onClick={() => go('/admin/saldo')} testId="button-stock-list">Lager</Button>}>
-          <div className="admin-metric-line"><span>PWO+ · Blåbär · 6-pack</span><strong>4 st</strong></div><div className="admin-metric-line"><span>Träningsband · set om 3</span><strong>3 st</strong></div><div className="admin-metric-line"><span>Protein pannkakor · jordgubb</span><strong>5 st</strong></div>
-        </Panel>
-        <div className="admin-notice error"><div><strong>2 orderrader kunde inte synkas</strong>Kontrollera lagerkopplingen innan nästa plockvåg.</div></div>
-      </div>
-    </div>
-  </>;
 }
 
 function Products({ go, notice, setNotice }: { go: (path: string) => void; notice: string; setNotice: (s: string) => void }) {
@@ -603,7 +573,7 @@ function AdminWorkspace() {
   const parentLabel = navGroups.flatMap((group) => group.links).find((link) => link.path === (backPath || '').split('?')[0])?.label ?? 'Till listan';
   let page: ReactNode;
   if (genericDetail) page = <RowDetailView key={genericDetail[1]} id={decodeURIComponent(genericDetail[1])} notify={notify} />;
-  else if (route === '/admin' || route === '/admin/') page = <Dashboard go={go} notice={notice} setNotice={notify} />;
+  else if (route === '/admin' || route === '/admin/') page = <OverviewView go={go} />;
   else if (route === '/admin/produkter') page = <ProductsListView go={go} />;
   else if (route === '/admin/produkter/ny') page = <ProductFormView key="ny" go={go} onTitleChange={(value) => setDetailTitles((titles) => titles[route] === value ? titles : { ...titles, [route]: value })} />;
   else if (detailProduct) page = <ProductFormView key={detailProduct[1]} id={decodeURIComponent(detailProduct[1])} go={go} onTitleChange={(value) => setDetailTitles((titles) => titles[route] === value ? titles : { ...titles, [route]: value })} />;
@@ -644,7 +614,7 @@ function AdminWorkspace() {
   else if (route === '/admin/innehall/logga') page = <BrandingAdminView />;
   else if (route === '/admin/installningar' || settingsSection) page = <Settings section={settingsSection?.[1]} notify={notify} go={go} />;
   else if (route === '/admin/konto') page = <AccountView />;
-  else page = <Dashboard go={go} notice={notice} setNotice={notify} />;
+  else page = <OverviewView go={go} />;
   // Sidor som rollen inte får se.
   if (!allowed(route)) page = <NoAccess go={go} />;
   const detailLabel = ({ '/admin/order/ny': 'Ny manuell order', '/admin/inkop/ny': 'Ny inköpsorder', '/admin/flyttar/ny': 'Ny lagerflytt', '/admin/inventering/ny': 'Starta inventering' } as Record<string, string>)[route] ?? detailTitles[route]

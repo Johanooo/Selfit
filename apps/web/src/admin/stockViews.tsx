@@ -81,7 +81,7 @@ export function StockListView({ go }: { go: (path: string) => void }) {
   const [wh, setWh] = useState<string>();
   const { data, error } = useStock(wh);
   const [q, setQ] = useState('');
-  const [onlyLow, setOnlyLow] = useState(false);
+  const [onlyLow, setOnlyLow] = useState(() => new URLSearchParams(window.location.search).get('lagt') === '1');
   const term = q.trim().toLowerCase();
   const shown = (data?.rows ?? []).filter((r) => (!onlyLow || r.low) && (!term || matchesSearch(r, term)));
   const lowCount = (data?.rows ?? []).filter((r) => r.low).length;

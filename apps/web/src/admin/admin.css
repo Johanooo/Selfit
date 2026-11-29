@@ -705,3 +705,28 @@
 .admin-root .brand-app span { color: #fff; font-size: 11px; font-weight: 600; }
 @media (max-width: 600px) { .admin-root .brand-stage, .admin-root .brand-stage-caption { grid-template-columns: 1fr; } .admin-root .brand-stage-caption { display: none; } }
 .admin-root .brand-block > legend { margin-bottom: var(--space-2); }
+
+/* ---------- Översikt ---------- */
+.admin-root .overview-todo.tone-info strong { color: var(--c-primary); }
+.admin-root .overview-todo.tone-good strong { color: var(--c-success); }
+.admin-root .overview-todo.tone-warn strong { color: var(--c-warning); }
+.admin-root .overview-todo.tone-muted strong { color: var(--c-muted); }
+.admin-root .overview-todo span:last-child { color: var(--c-muted); font-size: var(--fs-xs); }
+.admin-root .overview-up { color: var(--c-success); font-weight: 700; }
+.admin-root .overview-down { color: var(--c-danger); font-weight: 700; }
+.admin-root .overview-spark { position: absolute; right: var(--space-4); top: var(--space-4); width: 96px; height: 36px; display: flex; align-items: flex-end; gap: 2px; opacity: .85; }
+.admin-root .overview-spark span { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--c-primary); }
+.admin-root .overview-empty { margin: 0; }
+.admin-root .overview-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.admin-root .overview-list li + li { border-top: 1px solid var(--c-border); }
+.admin-root .overview-list button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-1); border: 0; background: none; text-align: left; color: var(--c-text); cursor: pointer; border-radius: var(--radius-xs); }
+.admin-root .overview-list button:hover { background: var(--c-primary-soft); }
+.admin-root .overview-list button > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.admin-root .overview-list strong { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-root .overview-list small { color: var(--c-muted); font-size: var(--fs-xs); }
+.admin-root .overview-top { counter-reset: top; }
+.admin-root .overview-top li { counter-increment: top; display: flex; align-items: center; gap: var(--space-2); }
+.admin-root .overview-top li::before { content: counter(top); flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; color: var(--c-primary); background: var(--c-primary-soft); font-size: var(--fs-xs); font-weight: 800; }
+.admin-root .overview-units { flex: none; font-weight: 800; font-size: var(--fs-sm); }
+.admin-root .overview-top li button { flex: 1; min-width: 0; width: auto; }
+.admin-root .overview-grid { align-items: start; }
