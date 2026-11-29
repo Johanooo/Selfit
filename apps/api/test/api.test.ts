@@ -964,6 +964,108 @@ describe('Admin: kategori på exempelprodukter', () => {
 });
 
 
+describe('kassa och ordrar', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  const customer = { email: 'Anna@Example.se', phone: '070-123 45 67', firstName: 'Anna', lastName: 'Svensson', address: 'Storgatan 1', zip: '123 45', city: 'Örebro' };
+  const cart = [{ variantId: 'pwo-plus-strawberry-12', quantity: 2 }];
+  const stockOf = async (id: string) => {
+    const [l] = await db.select().from(s.stockLevels).where(eq(s.stockLevels.variantId, id));
+    return { onHand: l.onHand, reserved: l.reserved };
+  };
+  let order: any;
+
+  it('räknar ut ordern på servern och nekar felaktiga uppgifter', async () => {
+    const q = await send('POST', '/checkout/quote', { lines: cart });
+    expect(q.status).toBe(200);
+    expect(q.body.goods).toBe(558); // 2 × 279 kr
+    expect(q.body.deposit).toBe(24); // 1 kr pant × 12 burkar × 2
+    expect(q.body.total).toBe(q.body.goods - q.body.discount + q.body.deposit + q.body.shipping);
+    expect((await send('POST', '/checkout', { lines: cart, customer })).body.error).toMatch(/köpvillkoren/);
+    expect((await send('POST', '/checkout', { lines: cart, customer: { ...customer, zip: '12' }, acceptTerms: true })).body.error).toMatch(/postnummer/);
+    expect((await send('POST', '/checkout', { lines: [{ variantId: 'finns-inte', quantity: 1 }], customer, acceptTerms: true })).status).toBe(409);
+  });
+
+  it('skapar ordern, reserverar varorna och visar den bara med rätt länk', async () => {
+    const before = await stockOf('pwo-plus-strawberry-12');
+    const quote = (await send('POST', '/checkout/quote', { lines: cart })).body;
+    const res = await send('POST', '/checkout', { lines: cart, customer, acceptTerms: true, newsletter: true });
+    expect(res.status).toBe(200);
+    order = res.body;
+    expect(order.number).toMatch(/^SF-\d{6}-\d{4}$/);
+    expect(order.total).toBe(quote.total);
+    expect(order.payment.url).toContain('/kassa/betala?order=');
+    expect(await stockOf('pwo-plus-strawberry-12')).toEqual({ onHand: before.onHand, reserved: before.reserved + 2 });
+
+    expect((await send('GET', `/orders/${order.number}?t=fel`)).status).toBe(404);
+    const view = await send('GET', `/orders/${order.number}?t=${order.token}`);
+    expect(view.body).toMatchObject({ number: order.number, paymentStatus: 'pending', email: 'anna@example.se', shippingAddress: { name: 'Anna Svensson', postalCode: '12345', city: 'Örebro' } });
+    expect(view.body.lines[0]).toMatchObject({ quantity: 2, unitPrice: 279 });
+    expect(view.body.accessToken).toBeUndefined();
+  });
+
+  it('testbetalning markerar ordern som betald och den syns i Admin att skicka', async () => {
+    expect((await send('POST', `/orders/${order.number}/pay-test`, { token: 'fel-nyckel-123' })).status).toBe(404);
+    const paid = await send('POST', `/orders/${order.number}/pay-test`, { token: order.token });
+    expect(paid.body.paymentStatus).toBe('captured');
+    const list = (await send('GET', '/admin/orders')).body as any[];
+    const row = list.find((o) => o.number === order.number);
+    expect(row).toMatchObject({ state: 'to_ship', items: 2, name: 'Anna Svensson' });
+    const customers = (await send('GET', '/admin/customers?q=anna')).body as any[];
+    expect(customers[0]).toMatchObject({ email: 'anna@example.se', orders: 1, newsletter: true });
+  });
+
+  it('skicka drar varorna från saldot och sparar spårningsnumret', async () => {
+    const before = await stockOf('pwo-plus-strawberry-12');
+    const id = (await send('GET', '/admin/orders')).body.find((o: any) => o.number === order.number).id;
+    expect((await send('POST', `/admin/orders/${id}/ship`, { carrier: 'PostNord', trackingNumber: '00370712345' })).status).toBe(200);
+    expect(await stockOf('pwo-plus-strawberry-12')).toEqual({ onHand: before.onHand - 2, reserved: before.reserved - 2 });
+    const d = (await send('GET', `/admin/orders/${id}`)).body;
+    expect(d.order).toMatchObject({ state: 'shipped', trackingNumber: '00370712345' });
+    expect(d.events.map((e: any) => e.type)).toEqual(['created', 'paid', 'shipped']);
+    expect((await send('POST', `/admin/orders/${id}/cancel`, { reason: 'test' })).status).toBe(409); // redan skickad
+    const ledger = await db.select().from(s.stockLedger).where(eq(s.stockLedger.referenceId, id));
+    expect(ledger[0]).toMatchObject({ eventType: 'sale', change: -2 });
+  });
+
+  it('avbryta en betald order släpper varorna och återbetalar', async () => {
+    const before = await stockOf('pwo-plus-strawberry-12');
+    const o = (await send('POST', '/checkout', { lines: cart, customer, acceptTerms: true })).body;
+    await send('POST', `/orders/${o.number}/pay-test`, { token: o.token });
+    const id = (await send('GET', `/admin/orders?q=${o.number}`)).body[0].id;
+    expect((await send('POST', `/admin/orders/${id}/cancel`, { reason: '' })).status).toBe(400);
+    const r = await send('POST', `/admin/orders/${id}/cancel`, { reason: 'Kunden ångrade sig' });
+    expect(r.body.refunded).toBe(true);
+    expect(await stockOf('pwo-plus-strawberry-12')).toEqual(before);
+    expect((await send('GET', `/admin/orders/${id}`)).body.order).toMatchObject({ state: 'cancelled', paymentStatus: 'refunded' });
+  });
+
+  it('obetalda ordrar avbryts efter 30 minuter och varorna släpps', async () => {
+    const before = await stockOf('pwo-plus-strawberry-12');
+    const o = (await send('POST', '/checkout', { lines: cart, customer, acceptTerms: true })).body;
+    expect((await stockOf('pwo-plus-strawberry-12')).reserved).toBe(before.reserved + 2);
+    await db.update(s.orders).set({ createdAt: new Date(Date.now() - 31 * 60_000).toISOString() }).where(eq(s.orders.number, o.number));
+    const pay = await send('POST', `/orders/${o.number}/pay-test`, { token: o.token });
+    expect(pay.status).toBe(409);
+    expect(pay.body.error).toMatch(/30 minuter/);
+    expect(await stockOf('pwo-plus-strawberry-12')).toEqual(before);
+  });
+
+  it('räknar rabattkod och fri frakt på servern', async () => {
+    await send('POST', '/admin/discounts', { method: 'code', code: 'KASSA20', kind: 'order', valueType: 'percent', value: 20, startsAt: '2026-01-01T00:00:00Z' });
+    const q = (await send('POST', '/checkout/quote', { lines: cart, code: 'kassa20' })).body;
+    expect(q.discount).toBeCloseTo(111.6); // 20 % av 558 kr
+    expect(q.discountLabel).toContain('KASSA20');
+    expect((await send('POST', '/checkout/quote', { lines: cart, code: 'FINNSINTE' })).body.error).toMatch(/finns inte/);
+    const o = (await send('POST', '/checkout', { lines: cart, code: 'KASSA20', customer: { ...customer, email: 'bo@example.se' }, acceptTerms: true })).body;
+    expect(o.total).toBe(q.total);
+    const [row] = await db.select().from(s.orders).where(eq(s.orders.number, o.number));
+    expect(row.discountCode).toBe('KASSA20');
+  });
+});
+
 describe('inloggning och roller', () => {
   let auth: ReturnType<typeof createApp>;
   const jar = new Map<string, string>(); // en kaka per "webbläsare"

@@ -18,6 +18,7 @@ const ProductPage = lazy(() => import('@/pages/Product'));
 const CartPage = lazy(() => import('@/pages/Cart'));
 const CheckoutPage = lazy(() => import('@/pages/Checkout'));
 const OrderConfirmationPage = lazy(() => import('@/pages/OrderConfirmation'));
+const PaymentPage = lazy(() => import('@/pages/Payment'));
 const TrackingPage = lazy(() => import('@/pages/Tracking'));
 const ReturnPage = lazy(() => import('@/pages/Return'));
 const SupportArticlePage = lazy(() => import('@/pages/Support').then((m) => ({ default: m.SupportArticlePage })));
@@ -42,6 +43,7 @@ function Routes() {
         <Route path="/sok" component={SearchPage} />
         <Route path="/produkt/:slug" component={ProductPage} />
         <Route path="/varukorg" component={CartPage} />
+        <Route path="/kassa/betala" component={PaymentPage} />
         <Route path="/kassa" component={CheckoutPage} />
         <Route path="/orderbekraftelse" component={OrderConfirmationPage} />
         <Route path="/ordersparning" component={TrackingPage} />

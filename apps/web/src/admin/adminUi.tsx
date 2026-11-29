@@ -45,10 +45,9 @@ export function rowLink(open: () => void, label?: string) {
 
 /** Sidor som bara visar exempeldata än. De byggs på riktigt med kassan och lagret. */
 export const DEMO_ROUTES: { prefix: string; note: string }[] = [
-  { prefix: '/admin/order', note: 'Ordrar kommer när kassan byggs.' },
-  { prefix: '/admin/manuella-order', note: 'Manuella ordrar kommer när kassan byggs.' },
-  { prefix: '/admin/returer', note: 'Returer kommer när kassan byggs.' },
-  { prefix: '/admin/kunder', note: 'Kunder skapas när någon handlar i den riktiga kassan.' },
+  { prefix: '/admin/order/ny', note: 'Manuella ordrar är inte byggda än. Riktiga ordrar från kassan finns under Ordrar.' },
+  { prefix: '/admin/manuella-order', note: 'Manuella ordrar är inte byggda än.' },
+  { prefix: '/admin/returer', note: 'Returer byggs i nästa steg. Avbryta en order går redan under Ordrar.' },
   { prefix: '/admin/saldo', note: 'Saldot här är exempel. Saldot på produkterna (Katalog → Produkter) är på riktigt.' },
   { prefix: '/admin/inkop', note: 'Inköp kommer med lagret (DSV).' },
   { prefix: '/admin/partier', note: 'Partier och bäst före kommer med lagret (DSV).' },
@@ -57,7 +56,7 @@ export const DEMO_ROUTES: { prefix: string; note: string }[] = [
   { prefix: '/admin/inventering', note: 'Inventering kommer med lagret (DSV).' },
   { prefix: '/admin/plock-pack', note: 'Plock och pack kommer med lagret.' },
   { prefix: '/admin/eget-lager', note: 'Plock och pack kommer med lagret.' },
-  { prefix: '/admin/rapporter', note: 'Rapporterna räknas på riktiga ordrar när kassan finns.' },
+  { prefix: '/admin/rapporter', note: 'Rapporterna kopplas till de riktiga ordrarna i ett senare steg.' },
   { prefix: '/admin/mejlmallar', note: 'Mejlmallarna sparas inte än. De byggs med kassan.' },
   { prefix: '/admin/omdirigeringar', note: 'Omdirigeringarna sparas inte och används inte av butiken än.' },
 ];

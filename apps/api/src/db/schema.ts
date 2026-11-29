@@ -336,6 +336,17 @@ export const orders = sqliteTable('orders', {
   totalOre: integer('total_ore').notNull(),
   originalOrderId: text('original_order_id'),
   manualReason: text('manual_reason'),
+  /** Hemlig nyckel i länken till kundens ordersida (orderbekräftelsen), så att ingen annan kan se ordern. */
+  accessToken: text('access_token'),
+  /** Vilken betalleverantör som används, t.ex. "test" tills Kustom eller liknande är kopplad. */
+  paymentProvider: text('payment_provider'),
+  shippingMethodName: text('shipping_method_name'),
+  discountLabel: text('discount_label'),
+  paidAt: text('paid_at'),
+  shippedAt: text('shipped_at'),
+  carrier: text('carrier'),
+  trackingNumber: text('tracking_number'),
+  cancelledAt: text('cancelled_at'),
   createdAt: createdAt(),
 });
 

@@ -160,6 +160,46 @@ const LABELS: Partial<Record<keyof Input, string>> = {
   combineWithCampaigns: 'Gäller även kampanjvaror',
 };
 
+type PublicRule = ReturnType<typeof publicRule>;
+
+/** Automatiska rabatter som gäller just nu (för alla kunder). Används av butiken och kassan på servern. */
+export async function automaticRules(db: Db): Promise<PublicRule[]> {
+  const rows = await db.select().from(s.discounts).where(eq(s.discounts.method, 'automatic'));
+  return rows.filter((r) => stateOf(r, 0) === 'active' && r.eligibility.type === 'all').map((r) => publicRule(r));
+}
+
+/**
+ * Får koden användas? Med e-post kontrolleras även nya kunder, personliga koder och en gång per kund.
+ * Används både när kunden skriver koden och i kassan på servern innan ordern skapas.
+ */
+export async function checkCode(db: Db, rawCode: string, email?: string): Promise<{ ok: true; rule: PublicRule } | { ok: false; error: string }> {
+  const code = rawCode.trim().toUpperCase();
+  const [d] = await db.select().from(s.discounts).where(eq(s.discounts.code, code));
+  const fail = (error: string) => ({ ok: false as const, error });
+  if (!d || d.method !== 'code' || !d.enabled) return fail(`Koden ”${code}” finns inte.`);
+  const used = (await usage(db, [code])).get(code) ?? 0;
+  const state = stateOf(d, used);
+  if (state === 'scheduled') return fail(`Koden ${code} gäller från ${d.startsAt.slice(0, 10)}.`);
+  if (state === 'expired') return fail(d.endsAt && d.endsAt <= new Date().toISOString() ? `Koden ${code} har gått ut.` : `Koden ${code} är förbrukad.`);
+
+  const needsCustomer = d.eligibility.type !== 'all' || d.oncePerCustomer;
+  if (!needsCustomer) return { ok: true, rule: publicRule(d) };
+  if (!email) return { ok: true, rule: publicRule(d, true) };
+  const mail = email.trim().toLowerCase();
+  const placed = await db
+    .select({ code: s.orders.discountCode })
+    .from(s.orders)
+    .where(and(eq(sql`lower(${s.orders.email})`, mail), ne(s.orders.paymentStatus, 'cancelled')));
+  if (d.eligibility.type === 'new' && placed.length > 0) return fail(`Koden ${code} gäller bara dig som handlar för första gången.`);
+  if (d.eligibility.type === 'returning' && placed.length === 0) return fail(`Koden ${code} gäller bara kunder som handlat hos oss tidigare.`);
+  if (d.eligibility.type === 'specific') {
+    const allowed = d.eligibility.customerIds.length ? await db.select({ email: s.customers.email }).from(s.customers).where(inArray(s.customers.id, d.eligibility.customerIds)) : [];
+    if (!allowed.some((a) => a.email.toLowerCase() === mail)) return fail(`Koden ${code} är personlig och gäller inte för ${mail}.`);
+  }
+  if (d.oncePerCustomer && placed.some((p) => p.code?.toUpperCase() === code)) return fail(`Du har redan använt koden ${code}.`);
+  return { ok: true, rule: publicRule(d) };
+}
+
 export function discountRoutes(db: Db) {
   const app = new Hono();
 
@@ -244,43 +284,15 @@ export function discountRoutes(db: Db) {
 
   // ---------------------------------------------------------------- Butiken
 
-  app.get('/discounts/automatic', async (c) => {
-    const rows = await db.select().from(s.discounts).where(eq(s.discounts.method, 'automatic'));
-    return c.json(rows.filter((r) => stateOf(r, 0) === 'active' && r.eligibility.type === 'all').map((r) => publicRule(r)));
-  });
+  app.get('/discounts/automatic', async (c) => c.json(await automaticRules(db)));
 
   app.post('/discounts/check', async (c) => {
     const body = z
       .object({ code: z.string().trim().toUpperCase().min(1).max(40), email: z.string().trim().toLowerCase().email().optional() })
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ ok: false, error: 'Skriv in en rabattkod.' }, 400);
-    const { code, email } = body.data;
-    const [d] = await db.select().from(s.discounts).where(eq(s.discounts.code, code));
-    const fail = (error: string) => c.json({ ok: false, error });
-    if (!d || d.method !== 'code' || !d.enabled) return fail(`Koden ”${code}” finns inte.`);
-    const used = (await usage(db, [code])).get(code) ?? 0;
-    const state = stateOf(d, used);
-    if (state === 'scheduled') return fail(`Koden ${code} gäller från ${d.startsAt.slice(0, 10)}.`);
-    if (state === 'expired') return fail(d.endsAt && d.endsAt <= new Date().toISOString() ? `Koden ${code} har gått ut.` : `Koden ${code} är förbrukad.`);
-
-    const needsCustomer = d.eligibility.type !== 'all' || d.oncePerCustomer;
-    if (!needsCustomer) return c.json({ ok: true, discount: publicRule(d) });
-    if (!email) return c.json({ ok: true, discount: publicRule(d, true) });
-
-    const placed = await db
-      .select({ code: s.orders.discountCode })
-      .from(s.orders)
-      .where(and(eq(sql`lower(${s.orders.email})`, email), ne(s.orders.paymentStatus, 'cancelled')));
-    if (d.eligibility.type === 'new' && placed.length > 0) return fail(`Koden ${code} gäller bara dig som handlar för första gången.`);
-    if (d.eligibility.type === 'returning' && placed.length === 0) return fail(`Koden ${code} gäller bara kunder som handlat hos oss tidigare.`);
-    if (d.eligibility.type === 'specific') {
-      const allowed = d.eligibility.customerIds.length
-        ? await db.select({ email: s.customers.email }).from(s.customers).where(inArray(s.customers.id, d.eligibility.customerIds))
-        : [];
-      if (!allowed.some((a) => a.email.toLowerCase() === email)) return fail(`Koden ${code} är personlig och gäller inte för ${email}.`);
-    }
-    if (d.oncePerCustomer && placed.some((p) => p.code?.toUpperCase() === code)) return fail(`Du har redan använt koden ${code}.`);
-    return c.json({ ok: true, discount: publicRule(d) });
+    const r = await checkCode(db, body.data.code, body.data.email);
+    return r.ok ? c.json({ ok: true, discount: r.rule }) : c.json({ ok: false, error: r.error });
   });
 
   return app;

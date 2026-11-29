@@ -15,7 +15,6 @@ import { activeShippingMethods, shipping, shippingPrice } from '@/data/shipping'
 import { fillFields } from '@/data/support';
 import { useSettings } from '@/state/settings';
 import { isBuyable, kr, stockText, variantLabel } from '@/lib/format';
-import { makeOrderNumber, saveOrder } from '@/lib/order';
 import { checkDiscountCode, useCart } from '@/state/cart';
 
 /** Ifyllda uppgifter sparas bara i den här fliken (sessionStorage) och rensas när ordern är lagd. */
@@ -24,7 +23,7 @@ const DRAFT_FIELDS = ['email', 'phone', 'firstName', 'lastName', 'address', 'zip
 type Draft = Partial<Record<(typeof DRAFT_FIELDS)[number] | 'delivery', string>>;
 
 export default function CheckoutPage() {
-  usePageMeta('Kassa (demo)', 'Slutför din beställning hos SELFIT. Detta är en demo, ingen riktig betalning sker.');
+  usePageMeta('Kassa', 'Slutför din beställning hos SELFIT.');
   const { lines, code, discounts, ready, clear, removeCode, setCodeRule } = useCart();
   const [discountError, setDiscountError] = useState('');
   const settings = useSettings();
@@ -34,6 +33,7 @@ export default function CheckoutPage() {
   const method: DeliveryMethod = methods.includes(chosen) ? chosen : (methods[0] ?? chosen);
   const [termsError, setTermsError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState('');
   const [, navigate] = useLocation();
   const [policy, setPolicy] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -95,25 +95,39 @@ export default function CheckoutPage() {
       setCodeRule(r.rule);
       setDiscountError('');
     }
-    // Simulated order. Nothing is sent anywhere and no personal data is stored.
-    const number = makeOrderNumber();
-    saveOrder({
-      number,
-      createdAt: new Date().toISOString(),
-      delivery: method,
-      lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, lineTotal: l.lineTotal })),
-      totals,
-      code,
-    });
-    window.setTimeout(() => {
+    // Ordern skapas på servern, som räknar om priser, rabatt, frakt och moms och reserverar varorna.
+    const field = (name: string) => ((form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '').trim();
+    setOrderError('');
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api/checkout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          lines: lines.map((l) => ({ variantId: l.variantId, quantity: l.qty })),
+          shippingMethodId: `ship_${method}`,
+          code,
+          acceptTerms: true,
+          customer: { email: field('email'), phone: field('phone'), firstName: field('firstName'), lastName: field('lastName'), address: field('address'), zip: field('zip'), city: field('city') },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.field === 'code') setDiscountError(data.error);
+        else setOrderError(data.error ?? 'Något gick fel. Försök igen.');
+        setSubmitting(false);
+        return;
+      }
       try {
         window.sessionStorage.removeItem(DRAFT_KEY);
       } catch {
         /* lagring kan vara avstängd */
       }
       clear();
-      navigate(`/orderbekraftelse?order=${number}`);
-    }, 450);
+      navigate(data.payment.url);
+    } catch {
+      setOrderError('Kunde inte nå butiken. Kontrollera internetanslutningen och försök igen.');
+      setSubmitting(false);
+    }
   };
 
   if (!ready) {
@@ -151,8 +165,7 @@ export default function CheckoutPage() {
       <p className="demo-banner" role="note" data-testid="text-demo-banner">
         <AlertTriangle size={18} aria-hidden="true" />
         <span>
-          <strong>Demokassa.</strong> Det här är en prototyp. Ingen order skickas och ingen betalning genomförs. Det
-          du fyller i sparas bara i den här fliken tills ordern är lagd.
+          <strong>Testkassa.</strong> Beställningen sparas på riktigt, men betalningen är en test. Inga pengar dras.
         </span>
       </p>
       {unavailableLines.length > 0 && (
@@ -240,15 +253,12 @@ export default function CheckoutPage() {
           </fieldset>
 
           <fieldset className="form-section">
-            <legend>4. Betalning (Kustom)</legend>
+            <legend>4. Betalning</legend>
             <div className="payment-placeholder" data-testid="payment-placeholder">
               <p className="h3" style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
-                <CreditCard size={20} aria-hidden="true" /> Betalning (Kustom)
+                <CreditCard size={20} aria-hidden="true" /> Du betalar i nästa steg
               </p>
-              <p className="small muted">
-                Här visas Kustom-checkout med kort, Swish och faktura i den skarpa butiken. I denna demo finns ingen
-                betalningslösning kopplad och ingen betalning genomförs.
-              </p>
+              <p className="small muted">Kort, Swish och faktura kommer när betallösningen är kopplad. Just nu är betalningen en test.</p>
             </div>
             <label className="check" style={{ marginTop: 'var(--space-4)' }}>
               <input
@@ -308,11 +318,16 @@ export default function CheckoutPage() {
             {unavailableLines.length > 0
               ? 'Ta bort slutsålda varor först'
               : submitting
-                ? 'Skapar demobeställning …'
-                : `Lägg demobeställning · ${kr(totals.total)}`}
+                ? 'Skapar beställningen …'
+                : `Till betalning · ${kr(totals.total)}`}
           </button>
+          {orderError && (
+            <p className="notice notice--danger" role="alert" data-testid="error-checkout" style={{ marginTop: 'var(--space-3)' }}>
+              {orderError}
+            </p>
+          )}
           <p className="small muted" style={{ marginTop: 'var(--space-3)', textAlign: 'center' }}>
-            Ingen riktig beställning eller betalning görs.
+            Varorna reserveras åt dig i {30} minuter medan du betalar.
           </p>
         </form>
 
