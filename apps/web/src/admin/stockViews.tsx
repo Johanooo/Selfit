@@ -1,0 +1,684 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { PageHeading, rowLink } from './adminUi';
+
+/**
+ * Admin → Lager: Saldo, Inleveranser och Inventering (på riktigt för Eget lager).
+ * DSV kopplas på när avtalet finns.
+ */
+
+const api = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/api${path}`;
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(api(path), { method, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Något gick fel.');
+  return data as T;
+}
+
+interface Warehouse {
+  id: string;
+  name: string;
+  kind: string;
+  status: string;
+  isDefault: boolean;
+}
+interface StockRow {
+  variantId: string;
+  sku: string;
+  product: string;
+  label: string;
+  onHand: number;
+  reserved: number;
+  blocked: number;
+  available: number;
+  reorderPoint: number | null;
+  low: boolean;
+}
+interface StockList {
+  warehouse: string;
+  warehouses: Warehouse[];
+  rows: StockRow[];
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString('sv-SE', { dateStyle: 'medium', timeStyle: 'short' });
+const name = (r: { product: string; label: string }) => `${r.product}${r.label ? ` · ${r.label}` : ''}`;
+const EVENT: Record<string, string> = { sale: 'Försäljning', reservation: 'Reservation', receipt: 'Inleverans', return: 'Retur', adjustment: 'Justering', transfer: 'Flytt', count: 'Inventering', initial: 'Startsaldo' };
+
+function useStock(warehouse?: string) {
+  const [data, setData] = useState<StockList | null>(null);
+  const [error, setError] = useState('');
+  const load = (wh = warehouse) =>
+    call<StockList>('GET', `/admin/stock${wh ? `?warehouse=${wh}` : ''}`)
+      .then(setData)
+      .catch((e: Error) => setError(e.message));
+  useEffect(() => {
+    void load();
+  }, [warehouse]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { data, error, load };
+}
+
+function WarehouseSelect({ data, value, onChange }: { data: StockList; value: string; onChange: (id: string) => void }) {
+  const w = data.warehouses.find((x) => x.id === value);
+  return (
+    <label className="admin-field stock-wh">
+      Lager
+      <select className="admin-control" value={value} onChange={(e) => onChange(e.target.value)} data-testid="select-warehouse">
+        {data.warehouses.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+            {x.status === 'paused' ? ' (inte kopplat än)' : ''}
+          </option>
+        ))}
+      </select>
+      {w?.status === 'paused' && <span className="admin-muted">DSV kopplas på när avtalet finns. Saldot här uppdateras då automatiskt.</span>}
+    </label>
+  );
+}
+
+// ---------------------------------------------------------------- Saldo
+
+export function StockListView({ go }: { go: (path: string) => void }) {
+  const [wh, setWh] = useState<string>();
+  const { data, error } = useStock(wh);
+  const [q, setQ] = useState('');
+  const [onlyLow, setOnlyLow] = useState(false);
+  const term = q.trim().toLowerCase();
+  const shown = (data?.rows ?? []).filter((r) => (!onlyLow || r.low) && (!term || `${r.product} ${r.label} ${r.sku}`.toLowerCase().includes(term)));
+  const lowCount = (data?.rows ?? []).filter((r) => r.low).length;
+  const totals = useMemo(() => (data?.rows ?? []).reduce((t, r) => ({ onHand: t.onHand + r.onHand, reserved: t.reserved + r.reserved }), { onHand: 0, reserved: 0 }), [data]);
+
+  return (
+    <>
+      <PageHeading
+        kicker="Lager"
+        title="Saldo"
+        description="I lager, reserverat för ordrar som inte skickats, och tillgängligt att sälja. Klicka på en rad för historik och justering."
+        actions={
+          <>
+            <button type="button" className="admin-btn" onClick={() => go('/admin/inventering')}>
+              Inventera
+            </button>
+            <button type="button" className="admin-btn primary" onClick={() => go('/admin/inkop')}>
+              + Inleverans
+            </button>
+          </>
+        }
+      />
+      {error && <div className="admin-inline-message" role="alert">{error}</div>}
+      {data && (
+        <section className="admin-panel">
+          <div className="orders-toolbar">
+            <WarehouseSelect data={data} value={data.warehouse} onChange={setWh} />
+            <input className="admin-control" type="search" placeholder="Sök produkt eller SKU" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Sök i saldot" data-testid="input-search-stock" />
+            <label className="admin-check">
+              <input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} data-testid="check-only-low" /> Bara lågt saldo ({lowCount})
+            </label>
+            <span className="admin-muted">
+              {totals.onHand} st i lager · {totals.reserved} reserverade
+            </span>
+          </div>
+          <div className="admin-table-wrap">
+            <table className="admin-table" data-testid="table-stock">
+              <thead>
+                <tr>
+                  <th scope="col">Vara</th>
+                  <th scope="col">I lager</th>
+                  <th scope="col">Reserverat</th>
+                  <th scope="col">Tillgängligt</th>
+                  <th scope="col">Beställningspunkt</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="admin-muted">
+                      {onlyLow ? 'Inget har lågt saldo just nu.' : 'Inga varor matchar.'}
+                    </td>
+                  </tr>
+                ) : (
+                  shown.map((r) => (
+                    <tr key={r.variantId} {...rowLink(() => go(`/admin/saldo/${r.variantId}`), `Öppna ${name(r)}`)} data-testid={`row-stock-${r.variantId}`}>
+                      <td>
+                        <strong>{r.product}</strong>
+                        <div className="admin-muted">
+                          {r.label ? `${r.label} · ` : ''}
+                          {r.sku}
+                        </div>
+                      </td>
+                      <td>{r.onHand}</td>
+                      <td>{r.reserved || <span className="admin-muted">0</span>}</td>
+                      <td>
+                        <strong className={r.available === 0 ? 'stock-zero' : undefined}>{r.available}</strong>
+                        {r.low && <span className="admin-status warn stock-low">Lågt</span>}
+                      </td>
+                      <td className="admin-muted">{r.reorderPoint ?? '–'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- En variant
+
+interface StockDetail {
+  variant: { id: string; sku: string; product: string; label: string; familyId: string };
+  levels: { warehouseId: string; warehouse: string; onHand: number; reserved: number; blocked: number; available: number; reorderPoint: number | null }[];
+  ledger: { id: string; eventType: string; change: number; balanceAfter: number; reason: string | null; comment: string | null; actor: string; createdAt: string; warehouse: string; warehouseId: string; referenceId: string | null; orderNumber: string | null }[];
+  reasons: Record<string, string>;
+}
+
+export function StockDetailView({ id, go, onTitleChange }: { id: string; go: (path: string) => void; onTitleChange?: (t: string) => void }) {
+  const [d, setD] = useState<StockDetail | null>(null);
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+  const [wh, setWh] = useState('wh_own');
+  const [mode, setMode] = useState<'set' | 'change'>('change');
+  const [value, setValue] = useState('');
+  const [reason, setReason] = useState('');
+  const [comment, setComment] = useState('');
+  const [point, setPoint] = useState('');
+
+  const load = () =>
+    call<StockDetail>('GET', `/admin/stock/${id}`)
+      .then((x) => {
+        setD(x);
+        onTitleChange?.(name(x.variant));
+        const lvl = x.levels.find((l) => l.warehouseId === wh);
+        setPoint(lvl?.reorderPoint === null || lvl?.reorderPoint === undefined ? '' : String(lvl.reorderPoint));
+      })
+      .catch((e: Error) => setError(e.message));
+  useEffect(() => {
+    void load();
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!d) return <p>{error || 'Laddar …'}</p>;
+  const lvl = d.levels.find((l) => l.warehouseId === wh) ?? { onHand: 0, reserved: 0, blocked: 0, available: 0, reorderPoint: null, warehouse: 'Eget lager', warehouseId: wh };
+  const n = Number(value);
+  const preview = value === '' || Number.isNaN(n) ? null : mode === 'set' ? n : lvl.onHand + n;
+
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setError('');
+    setMsg('');
+    try {
+      await fn();
+      setMsg(ok);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const adjust = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      await call('POST', '/admin/stock/adjust', { variantId: id, warehouseId: wh, reason, comment, ...(mode === 'set' ? { onHand: n } : { change: n }) });
+      setValue('');
+      setComment('');
+    }, 'Saldot är justerat.');
+  };
+  const savePoint = (e: FormEvent) => {
+    e.preventDefault();
+    void run(() => call('PUT', `/admin/stock/${id}/reorder-point`, { warehouseId: wh, reorderPoint: point.trim() === '' ? null : Number(point) }), point.trim() === '' ? 'Varningen för lågt saldo är borttagen.' : `Du varnas när tillgängligt saldo är ${point} eller lägre.`);
+  };
+
+  return (
+    <>
+      <PageHeading
+        kicker="Lager · Saldo"
+        title={d.variant.product}
+        description={`${d.variant.label ? `${d.variant.label} · ` : ''}${d.variant.sku}`}
+        actions={
+          <>
+            <button type="button" className="admin-btn" onClick={() => go(`/admin/produkter/${d.variant.familyId}`)}>
+              Öppna produkten
+            </button>
+            <button type="button" className="admin-btn" onClick={() => go('/admin/saldo')}>
+              ← Saldo
+            </button>
+          </>
+        }
+      />
+      {error && <div className="admin-inline-message" role="alert">{error}</div>}
+      {msg && <div className="admin-inline-message" role="status" data-testid="status-stock">{msg}</div>}
+
+      <div className="stock-stats">
+        {[
+          ['I lager', lvl.onHand],
+          ['Reserverat', lvl.reserved],
+          ['Tillgängligt', lvl.available],
+        ].map(([label, v]) => (
+          <div key={label as string} className="admin-panel stock-stat">
+            <span className="admin-muted">{label}</span>
+            <strong data-testid={`stat-${String(label).toLowerCase().replace(/\s/g, '-')}`}>{v}</strong>
+          </div>
+        ))}
+        <div className="admin-panel stock-stat">
+          <span className="admin-muted">Lager</span>
+          <select className="admin-control" value={wh} onChange={(e) => setWh(e.target.value)} aria-label="Lager">
+            {(d.levels.length ? d.levels : [{ warehouseId: 'wh_own', warehouse: 'Eget lager' }]).map((l) => (
+              <option key={l.warehouseId} value={l.warehouseId}>
+                {l.warehouse}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="admin-grid two">
+        <section className="admin-panel">
+          <div className="admin-panel-head">
+            <div>
+              <h2>Justera saldo</h2>
+              <p>T.ex. när du räknat, eller när något gått sönder. Sparas i historiken med orsak.</p>
+            </div>
+          </div>
+          <form className="users-form" onSubmit={adjust}>
+            <div className="dc-seg" role="radiogroup" aria-label="Typ av justering">
+              <button type="button" role="radio" aria-checked={mode === 'change'} className={mode === 'change' ? 'is-on' : ''} onClick={() => setMode('change')}>
+                Lägg till / dra bort
+              </button>
+              <button type="button" role="radio" aria-checked={mode === 'set'} className={mode === 'set' ? 'is-on' : ''} onClick={() => setMode('set')}>
+                Nytt saldo
+              </button>
+            </div>
+            <label className="admin-field">
+              {mode === 'set' ? 'Så många finns i lager nu' : 'Antal (minus för att dra bort, t.ex. -2)'}
+              <input className="admin-control" type="number" value={value} onChange={(e) => setValue(e.target.value)} required data-testid="input-adjust-value" />
+            </label>
+            {preview !== null && (
+              <p className="admin-muted">
+                I lager: {lvl.onHand} → <strong>{preview}</strong>
+              </p>
+            )}
+            <label className="admin-field">
+              Orsak
+              <select className="admin-control" value={reason} onChange={(e) => setReason(e.target.value)} required data-testid="select-adjust-reason">
+                <option value="">Välj orsak</option>
+                {Object.entries(d.reasons).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="admin-field">
+              Kommentar (valfri)
+              <input className="admin-control" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={300} />
+            </label>
+            <div className="admin-actions">
+              <button type="submit" className="admin-btn primary" data-testid="button-adjust">
+                Spara justering
+              </button>
+            </div>
+          </form>
+        </section>
+        <section className="admin-panel">
+          <div className="admin-panel-head">
+            <div>
+              <h2>Beställningspunkt</h2>
+              <p>Du får en varning i saldolistan när tillgängligt saldo är på eller under det här. Töm fältet för ingen varning.</p>
+            </div>
+          </div>
+          <form className="users-form" onSubmit={savePoint}>
+            <label className="admin-field">
+              Varna vid (st)
+              <input className="admin-control" type="number" min={0} value={point} onChange={(e) => setPoint(e.target.value)} placeholder="T.ex. 10" data-testid="input-reorder-point" />
+            </label>
+            <div className="admin-actions">
+              <button type="submit" className="admin-btn">
+                Spara
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section className="admin-panel">
+        <div className="admin-panel-head">
+          <div>
+            <h2>Lagerhistorik</h2>
+            <p>Allt som har ändrat saldot, senaste först.</p>
+          </div>
+        </div>
+        <div className="admin-table-wrap">
+          <table className="admin-table" data-testid="table-ledger">
+            <thead>
+              <tr>
+                <th scope="col">När</th>
+                <th scope="col">Händelse</th>
+                <th scope="col">Ändring</th>
+                <th scope="col">Saldo efter</th>
+                <th scope="col">Vem</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.ledger.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="admin-muted">
+                    Ingen historik än.
+                  </td>
+                </tr>
+              ) : (
+                d.ledger.map((l) => (
+                  <tr key={l.id}>
+                    <td className="admin-muted">{when(l.createdAt)}</td>
+                    <td>
+                      <strong>{EVENT[l.eventType] ?? l.eventType}</strong>
+                      <div className="admin-muted">
+                        {l.orderNumber && l.referenceId ? (
+                          <button type="button" className="pf-link" onClick={() => go(`/admin/order/${l.referenceId}`)}>
+                            Order {l.orderNumber}
+                          </button>
+                        ) : (
+                          l.reason
+                        )}
+                        {l.comment ? ` · ${l.comment}` : ''}
+                        {l.warehouseId !== 'wh_own' ? ` · ${l.warehouse}` : ''}
+                      </div>
+                    </td>
+                    <td className={l.change < 0 ? 'stock-minus' : 'stock-plus'}>
+                      {l.change > 0 ? '+' : ''}
+                      {l.change}
+                    </td>
+                    <td>{l.balanceAfter}</td>
+                    <td className="admin-muted">{l.actor}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Inleveranser
+
+interface Receipt {
+  id: string;
+  createdAt: string;
+  actor: string;
+  reason: string;
+  total: number;
+  lines: { variantId: string; name: string; quantity: number }[];
+}
+
+export function ReceiptsView({ go }: { go: (path: string) => void }) {
+  const [wh, setWh] = useState<string>();
+  const { data } = useStock(wh);
+  const [list, setList] = useState<Receipt[] | null>(null);
+  const [supplier, setSupplier] = useState('');
+  const [reference, setReference] = useState('');
+  const [lines, setLines] = useState<{ variantId: string; quantity: string }[]>([{ variantId: '', quantity: '' }]);
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+  const loadList = () =>
+    call<Receipt[]>('GET', '/admin/stock-receipts')
+      .then(setList)
+      .catch(() => setList([]));
+  useEffect(() => {
+    void loadList();
+  }, []);
+
+  const options = data?.rows ?? [];
+  const setLine = (i: number, patch: Partial<(typeof lines)[number]>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const filled = lines.filter((l) => l.variantId && Number(l.quantity) > 0);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setMsg('');
+    try {
+      const r = await call<{ total: number }>('POST', '/admin/stock/receipts', { warehouseId: data?.warehouse ?? 'wh_own', supplier, reference, lines: filled.map((l) => ({ variantId: l.variantId, quantity: Number(l.quantity) })) });
+      setMsg(`Inleveransen är registrerad: ${r.total} st har lagts till i saldot.`);
+      setLines([{ variantId: '', quantity: '' }]);
+      setSupplier('');
+      setReference('');
+      await loadList();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  return (
+    <>
+      <PageHeading kicker="Lager" title="Inleveranser" description="När en leverans kommer från tillverkaren: fyll i vad som kom, så ökar saldot. Allt sparas i lagerhistoriken." />
+      {error && <div className="admin-inline-message" role="alert">{error}</div>}
+      {msg && <div className="admin-inline-message" role="status" data-testid="status-receipt">{msg}</div>}
+      {data && (
+        <section className="admin-panel">
+          <div className="admin-panel-head">
+            <div>
+              <h2>Ny inleverans</h2>
+            </div>
+          </div>
+          <form className="users-form" onSubmit={save}>
+            <div className="stock-receipt-head">
+              <WarehouseSelect data={data} value={data.warehouse} onChange={setWh} />
+              <label className="admin-field">
+                Leverantör (valfri)
+                <input className="admin-control" value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="T.ex. tillverkarens namn" />
+              </label>
+              <label className="admin-field">
+                Följesedel eller ordernummer (valfri)
+                <input className="admin-control" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="T.ex. PO-1001" />
+              </label>
+            </div>
+            <table className="admin-table stock-receipt-lines">
+              <thead>
+                <tr>
+                  <th scope="col">Vara</th>
+                  <th scope="col">Antal som kom</th>
+                  <th scope="col">
+                    <span className="sr-only">Ta bort</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((l, i) => {
+                  const cur = options.find((o) => o.variantId === l.variantId);
+                  return (
+                    <tr key={i}>
+                      <td>
+                        <select className="admin-control" value={l.variantId} onChange={(e) => setLine(i, { variantId: e.target.value })} aria-label={`Vara ${i + 1}`} data-testid={`select-receipt-variant-${i}`}>
+                          <option value="">Välj vara</option>
+                          {options.map((o) => (
+                            <option key={o.variantId} value={o.variantId}>
+                              {name(o)} ({o.sku})
+                            </option>
+                          ))}
+                        </select>
+                        {cur && <div className="admin-muted">I lager nu: {cur.onHand}</div>}
+                      </td>
+                      <td>
+                        <input className="admin-control" type="number" min={1} value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} aria-label={`Antal ${i + 1}`} data-testid={`input-receipt-qty-${i}`} />
+                      </td>
+                      <td>
+                        {lines.length > 1 && (
+                          <button type="button" className="admin-btn small" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label={`Ta bort rad ${i + 1}`}>
+                            ✕
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="admin-actions">
+              <button type="button" className="admin-btn" onClick={() => setLines([...lines, { variantId: '', quantity: '' }])} data-testid="button-receipt-add-line">
+                + Lägg till vara
+              </button>
+              <button type="submit" className="admin-btn primary" disabled={!filled.length} data-testid="button-save-receipt">
+                Registrera inleverans ({filled.reduce((s, l) => s + Number(l.quantity), 0)} st)
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+      <section className="admin-panel">
+        <div className="admin-panel-head">
+          <div>
+            <h2>Tidigare inleveranser</h2>
+          </div>
+        </div>
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th scope="col">När</th>
+                <th scope="col">Inleverans</th>
+                <th scope="col">Varor</th>
+                <th scope="col">Antal</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list === null ? (
+                <tr>
+                  <td colSpan={4}>Laddar …</td>
+                </tr>
+              ) : list.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="admin-muted">
+                    Inga inleveranser än.
+                  </td>
+                </tr>
+              ) : (
+                list.map((r) => (
+                  <tr key={r.id}>
+                    <td className="admin-muted">
+                      {when(r.createdAt)}
+                      <div>{r.actor}</div>
+                    </td>
+                    <td>{r.reason}</td>
+                    <td>
+                      {r.lines.map((l) => (
+                        <div key={l.variantId}>
+                          <button type="button" className="pf-link" onClick={() => go(`/admin/saldo/${l.variantId}`)}>
+                            {l.name}
+                          </button>{' '}
+                          <span className="admin-muted">+{l.quantity}</span>
+                        </div>
+                      ))}
+                    </td>
+                    <td>
+                      <strong>+{r.total}</strong>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Inventering
+
+export function CountView({ go }: { go: (path: string) => void }) {
+  const [wh, setWh] = useState<string>();
+  const { data, load } = useStock(wh);
+  const [counted, setCounted] = useState<Record<string, string>>({});
+  const [q, setQ] = useState('');
+  const [comment, setComment] = useState('');
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+  const term = q.trim().toLowerCase();
+  const rows = (data?.rows ?? []).filter((r) => !term || `${r.product} ${r.label} ${r.sku}`.toLowerCase().includes(term));
+  const filled = (data?.rows ?? []).filter((r) => counted[r.variantId] !== undefined && counted[r.variantId] !== '');
+  const diffs = filled.filter((r) => Number(counted[r.variantId]) !== r.onHand);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setMsg('');
+    try {
+      const r = await call<{ counted: number; changed: number; difference: number }>('POST', '/admin/stock/counts', { warehouseId: data?.warehouse ?? 'wh_own', comment, lines: filled.map((x) => ({ variantId: x.variantId, counted: Number(counted[x.variantId]) })) });
+      setMsg(`Inventeringen är sparad: ${r.counted} varor räknade, ${r.changed} med skillnad (${r.difference >= 0 ? '+' : ''}${r.difference} st).`);
+      setCounted({});
+      setComment('');
+      await load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  return (
+    <>
+      <PageHeading kicker="Lager" title="Inventering" description="Räkna det som finns på hyllan och fyll i antalet. Bara det du fyller i sparas. Skillnader justerar saldot och syns i lagerhistoriken." />
+      {error && <div className="admin-inline-message" role="alert">{error}</div>}
+      {msg && <div className="admin-inline-message" role="status" data-testid="status-count">{msg}</div>}
+      {data && (
+        <form onSubmit={save}>
+          <section className="admin-panel">
+            <div className="orders-toolbar">
+              <WarehouseSelect data={data} value={data.warehouse} onChange={setWh} />
+              <input className="admin-control" type="search" placeholder="Sök produkt eller SKU" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Sök" />
+              <span className="admin-muted">
+                {filled.length} räknade · {diffs.length} med skillnad
+              </span>
+            </div>
+            <div className="admin-table-wrap">
+              <table className="admin-table" data-testid="table-count">
+                <thead>
+                  <tr>
+                    <th scope="col">Vara</th>
+                    <th scope="col">Enligt systemet</th>
+                    <th scope="col">Räknat</th>
+                    <th scope="col">Skillnad</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => {
+                    const v = counted[r.variantId] ?? '';
+                    const diff = v === '' ? null : Number(v) - r.onHand;
+                    return (
+                      <tr key={r.variantId}>
+                        <td>
+                          <button type="button" className="pf-link" onClick={() => go(`/admin/saldo/${r.variantId}`)}>
+                            {r.product}
+                          </button>
+                          <div className="admin-muted">
+                            {r.label ? `${r.label} · ` : ''}
+                            {r.sku}
+                            {r.reserved ? ` · ${r.reserved} reserverade` : ''}
+                          </div>
+                        </td>
+                        <td>{r.onHand}</td>
+                        <td>
+                          <input className="admin-control stock-count-input" type="number" min={0} value={v} onChange={(e) => setCounted({ ...counted, [r.variantId]: e.target.value })} aria-label={`Räknat antal ${name(r)}`} data-testid={`input-count-${r.variantId}`} />
+                        </td>
+                        <td className={diff === null || diff === 0 ? 'admin-muted' : diff < 0 ? 'stock-minus' : 'stock-plus'}>{diff === null ? '' : diff === 0 ? 'Stämmer' : `${diff > 0 ? '+' : ''}${diff}`}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <div className="admin-savebar">
+            <label className="admin-field stock-count-comment">
+              <span className="sr-only">Kommentar</span>
+              <input className="admin-control" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Kommentar (valfri), t.ex. Inventering november" />
+            </label>
+            <div className="admin-actions">
+              <button type="button" className="admin-btn" onClick={() => setCounted({})} disabled={!filled.length}>
+                Rensa
+              </button>
+              <button type="submit" className="admin-btn primary" disabled={!filled.length} data-testid="button-save-count">
+                Spara inventering ({filled.length})
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+    </>
+  );
+}

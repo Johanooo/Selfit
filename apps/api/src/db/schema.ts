@@ -238,6 +238,8 @@ export const stockLevels = sqliteTable(
     onHand: integer('on_hand').notNull().default(0),
     reserved: integer('reserved').notNull().default(0),
     blocked: integer('blocked').notNull().default(0),
+    /** Varna när tillgängligt saldo är på eller under det här (beställningspunkt). null = ingen varning. */
+    reorderPoint: integer('reorder_point'),
     updatedAt: text('updated_at').notNull(),
   },
   (t) => [primaryKey({ columns: [t.variantId, t.warehouseId] })],

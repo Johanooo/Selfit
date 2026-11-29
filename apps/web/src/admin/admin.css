@@ -621,3 +621,18 @@
 .admin-root .orders-timeline p { margin: 2px 0; }
 .admin-root .orders-note { display: flex; gap: var(--space-2); padding: 0 var(--space-4) var(--space-4); }
 .admin-root .orders-note .admin-control { flex: 1; }
+
+/* ---------- Lager ---------- */
+.admin-root .stock-wh { min-width: 200px; }
+.admin-root .stock-low { margin-left: 8px; }
+.admin-root .stock-zero { color: #b42318; }
+.admin-root .stock-minus { color: #b42318; font-weight: 700; }
+.admin-root .stock-plus { color: #067647; font-weight: 700; }
+.admin-root .stock-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+@media (max-width: 900px) { .admin-root .stock-stats { grid-template-columns: repeat(2, 1fr); } }
+.admin-root .stock-stat { padding: var(--space-3) var(--space-4); display: grid; gap: 4px; }
+.admin-root .stock-stat strong { font-size: 26px; line-height: 1.1; }
+.admin-root .stock-receipt-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
+.admin-root .stock-receipt-lines td:first-child { width: 65%; }
+.admin-root .stock-count-input { width: 100px; }
+.admin-root .stock-count-comment { flex: 1; max-width: 420px; }

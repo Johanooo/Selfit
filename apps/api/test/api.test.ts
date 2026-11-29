@@ -1066,6 +1066,64 @@ describe('kassa och ordrar', () => {
   });
 });
 
+describe('lager', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  const V = 'pwo-plus-mango-passion-6';
+  const row = async () => (await send('GET', '/admin/stock')).body.rows.find((r: any) => r.variantId === V);
+
+  it('visar saldo per variant i eget lager', async () => {
+    const list = (await send('GET', '/admin/stock')).body;
+    expect(list.warehouse).toBe('wh_own');
+    expect(list.warehouses.map((w: any) => w.id)).toEqual(expect.arrayContaining(['wh_own', 'wh_dsv']));
+    const r = await row();
+    expect(r).toMatchObject({ product: 'PWO+ Pre-workout', label: 'Mango & passionsfrukt · 6-pack' });
+    expect(r.available).toBe(r.onHand - r.reserved - r.blocked);
+  });
+
+  it('justerar saldot med orsak och sparar det i lagerhistoriken', async () => {
+    const before = (await row()).onHand;
+    expect((await send('POST', '/admin/stock/adjust', { variantId: V, warehouseId: 'wh_own', change: -2 })).body.error).toMatch(/orsak/);
+    const r = await send('POST', '/admin/stock/adjust', { variantId: V, warehouseId: 'wh_own', change: -2, reason: 'damaged', comment: 'Två bucklade burkar' });
+    expect(r.body).toMatchObject({ before, after: before - 2, change: -2 });
+    expect((await send('POST', '/admin/stock/adjust', { variantId: V, warehouseId: 'wh_own', onHand: 40, reason: 'miscount' })).body.after).toBe(40);
+    expect((await send('POST', '/admin/stock/adjust', { variantId: V, warehouseId: 'wh_own', change: -999, reason: 'other' })).status).toBe(400);
+    const d = (await send('GET', `/admin/stock/${V}`)).body;
+    expect(d.ledger[0]).toMatchObject({ eventType: 'adjustment', reason: 'Felräkning', balanceAfter: 40 });
+    expect(d.ledger[1]).toMatchObject({ change: -2, reason: 'Trasig', comment: 'Två bucklade burkar' });
+  });
+
+  it('inleverans ökar saldot för flera varianter på en gång', async () => {
+    const r = await send('POST', '/admin/stock/receipts', { warehouseId: 'wh_own', supplier: 'Tillverkaren AB', reference: 'PO-1001', lines: [{ variantId: V, quantity: 48 }, { variantId: 'pwo-plus-blueberry-6', quantity: 24 }] });
+    expect(r.body.total).toBe(72);
+    expect((await row()).onHand).toBe(88);
+    const receipts = (await send('GET', '/admin/stock-receipts')).body;
+    expect(receipts[0]).toMatchObject({ total: 72, reason: 'Inleverans · Tillverkaren AB · PO-1001' });
+    expect(receipts[0].lines).toHaveLength(2);
+    expect((await send('POST', '/admin/stock/receipts', { warehouseId: 'wh_own', lines: [] })).status).toBe(400);
+  });
+
+  it('beställningspunkt varnar för lågt saldo', async () => {
+    await send('PUT', `/admin/stock/${V}/reorder-point`, { warehouseId: 'wh_own', reorderPoint: 100 });
+    expect(await row()).toMatchObject({ reorderPoint: 100, low: true });
+    await send('PUT', `/admin/stock/${V}/reorder-point`, { warehouseId: 'wh_own', reorderPoint: null });
+    expect((await row()).low).toBe(false);
+  });
+
+  it('inventering sparar skillnader, och saldot kan inte bli lägre än det som är reserverat', async () => {
+    const r = await send('POST', '/admin/stock/counts', { warehouseId: 'wh_own', lines: [{ variantId: V, counted: 85 }, { variantId: 'pwo-plus-blueberry-6', counted: (await send('GET', '/admin/stock')).body.rows.find((x: any) => x.variantId === 'pwo-plus-blueberry-6').onHand }] });
+    expect(r.body).toMatchObject({ counted: 2, changed: 1, difference: -3 });
+    expect((await row()).onHand).toBe(85);
+    // En obetald order reserverar 2 st. Då går det inte att räkna ner till 1.
+    const o = (await send('POST', '/checkout', { lines: [{ variantId: V, quantity: 2 }], acceptTerms: true, customer: { email: 'lager@example.se', phone: '070-1234567', firstName: 'L', lastName: 'A', address: 'Gatan 1', zip: '12345', city: 'Ort' } })).body;
+    expect(o.number).toBeTruthy();
+    expect((await send('POST', '/admin/stock/counts', { warehouseId: 'wh_own', lines: [{ variantId: V, counted: 1 }] })).status).toBe(409);
+    expect((await send('POST', '/admin/stock/adjust', { variantId: V, warehouseId: 'wh_own', onHand: 1, reason: 'other' })).status).toBe(409);
+  });
+});
+
 describe('inloggning och roller', () => {
   let auth: ReturnType<typeof createApp>;
   const jar = new Map<string, string>(); // en kaka per "webbläsare"
