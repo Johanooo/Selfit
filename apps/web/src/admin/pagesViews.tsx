@@ -3,6 +3,7 @@ import { defaultPages, getDefaultPage, type PageContent, type PageSection } from
 import { defaultSettings, type SiteSettings } from '@/data/siteDefaults';
 import { renderPage, TEXT_FIELDS } from '@/data/support';
 import { SupportSections } from '@/components/SupportSections';
+import { rowLink } from './adminUi';
 
 /**
  * Admin → Innehåll → Sidor: skriv om butikens sidor (köpvillkor, integritet, retur …).
@@ -59,7 +60,7 @@ export function PagesListView({ go }: { go: (path: string) => void }) {
               {defaultPages.map((d) => {
                 const s = bySlug.get(d.slug);
                 return (
-                  <tr key={d.slug}>
+                  <tr key={d.slug} {...rowLink(() => go(`/admin/innehall/sidor/${d.slug}`), `Redigera ${s?.title ?? d.title}`)}>
                     <td>
                       <strong>{s?.title ?? d.title}</strong>
                     </td>

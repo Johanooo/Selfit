@@ -273,3 +273,11 @@
 .admin-root .backup-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-block: var(--space-3); }
 .admin-root .backup-actions a { text-decoration: none; }
 .admin-root .backup-list { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+
+/* ---------- Samma design i hela Admin ---------- */
+/* Huvudknappar är lila överallt (som admin-btn primary), inte svarta på vissa sidor. */
+.admin-root .pf-btn.primary { background: var(--c-primary); border-color: var(--c-primary); color: var(--c-on-primary); }
+.admin-root .pf-btn.primary:hover { background: var(--c-primary-hover); opacity: 1; }
+/* Listsidorna använder hela bredden, som övriga sidor. Formulär (pf-grid) behåller en läsbar bredd. */
+.admin-root .pf { max-width: none; margin: 0; }
+.admin-root .pf > .pf-grid, .admin-root .pf > .pf-top { max-width: 1120px; }

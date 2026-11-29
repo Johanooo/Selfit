@@ -3,6 +3,7 @@ import { categories, getCategory, getSubcategory, subcategoriesOf } from '@/data
 import { getFlavour } from '@/data/products';
 import { PwoCan } from '@/components/art/PwoCan';
 import { MediaPicker } from './mediaViews';
+import { rowLink } from './adminUi';
 
 /**
  * Admin → Produkter. Listan och formuläret läser och sparar direkt i databasen.
@@ -239,7 +240,7 @@ export function ProductsListView({ go }: { go: (path: string) => void }) {
                 </tr>
               )}
               {shown.map((r) => (
-                <tr key={r.id}>
+                <tr key={r.id} {...rowLink(() => go(`/admin/produkter/${r.id}`), `Redigera ${r.name}`)}>
                   <td className="admin-check-col">
                     <input type="checkbox" aria-label={`Markera ${r.name}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} />
                   </td>

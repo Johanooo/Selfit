@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PageHeading, rowLink } from './adminUi';
 
 /**
  * Admin → Katalog → Varumärken.
@@ -133,13 +134,16 @@ export function BrandsView() {
 
   return (
     <div className="pf pf-narrow">
-      <div className="pf-top">
-        <h1>Varumärken</h1>
-        <button type="button" className="pf-btn primary pf-top-action" onClick={() => setDialog({ open: true, brand: null })} data-testid="button-new-brand">
+      <PageHeading
+        kicker="Katalog"
+        title="Varumärken"
+        description="Ett varumärke måste finnas här innan du kan välja det på en produkt. Varje varumärke får en egen sida i butiken."
+        actions={
+        <button type="button" className="pf-btn primary" onClick={() => setDialog({ open: true, brand: null })} data-testid="button-new-brand">
           Skapa varumärke
         </button>
-      </div>
-      <p className="pf-help pf-lead">Ett varumärke måste finnas här innan du kan välja det på en produkt. Varje varumärke får en egen sida i butiken.</p>
+        }
+      />
       {error && (
         <p className="pf-error" role="alert">
           {error}
@@ -163,7 +167,7 @@ export function BrandsView() {
             </thead>
             <tbody>
               {brands.map((b) => (
-                <tr key={b.id}>
+                <tr key={b.id} {...rowLink(() => setDialog({ open: true, brand: b }), `Ändra ${b.name}`)}>
                   <th scope="row">
                     <strong>{b.name}</strong>
                     <span className="pf-sub">/varumarke/{b.slug}</span>

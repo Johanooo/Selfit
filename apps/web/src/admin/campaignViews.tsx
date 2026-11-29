@@ -3,6 +3,7 @@ import { categories, subcategoriesOf } from '@/data/categories';
 import { CAMPAIGN_VALUE_LABELS, type CampaignAppliesTo, type CampaignPlacement, type CampaignValueType } from '@/data/campaigns';
 import type { ReactNode } from 'react';
 import { call, Card, ChecklistPicker, Radio } from './discountViews';
+import { PageHeading } from './adminUi';
 
 /**
  * Admin → Marknadsföring → Kampanjer. Ett kampanjpris syns direkt i butiken (REA, överstruket pris),
@@ -129,12 +130,16 @@ function CampaignList({ go }: { go: (path: string) => void }) {
   const open = (id?: string) => go(`/admin/kampanjer/${id}`);
   return (
     <div className="pf">
-      <div className="pf-top">
-        <h1>Kampanjer</h1>
-        <button type="button" className="pf-btn primary pf-top-action" onClick={() => go('/admin/kampanjer/ny')} data-testid="button-create-campaign">
-          Skapa kampanj
-        </button>
-      </div>
+      <PageHeading
+        kicker="Marknadsföring"
+        title="Kampanjer"
+        description="Sänkt pris som syns direkt i butiken under en period, med REA-etikett och lägsta pris de senaste 30 dagarna."
+        actions={
+          <button type="button" className="pf-btn primary" onClick={() => go('/admin/kampanjer/ny')} data-testid="button-create-campaign">
+            Skapa kampanj
+          </button>
+        }
+      />
       {error && (
         <p className="pf-error" role="alert">
           {error}

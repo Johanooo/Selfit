@@ -1,4 +1,5 @@
 import { navGroups } from './mockData';
+import { demoNoteFor } from './adminUi';
 
 /**
  * Admin-menyn, som i Shopify: bara huvudrubrikerna syns. Den grupp man är i fälls ut och visar
@@ -60,6 +61,7 @@ export function AdminNav({ go, isActive, testPrefix, label }: { go: (path: strin
                 data-testid={testId(link.path)}
               >
                 {link.label}
+                {demoNoteFor(link.path) && <span className="admin-nav-demo" title="Visar exempeldata, sparar inget än">exempel</span>}
               </button>
             ))}
           </div>

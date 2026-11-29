@@ -35,6 +35,7 @@ import { TrashView } from './trashView';
 import { BackupView } from './backupView';
 import { BrandingAdminView } from './brandingView';
 import { AdminNav } from './adminNav';
+import { DemoBanner, demoNoteFor } from './adminUi';
 import { MediaLibraryView } from './mediaLibraryView';
 import { OperationsProvider, useOperations, balance, batchStatus, money } from './operationsModel';
 import { OperationalOrders, OperationalOrderDetail, OperationalReturns, ManualOrderForm, PickPackView } from './operationsOrders';
@@ -490,15 +491,12 @@ function Discounts({ notify }: { notify: (s: string) => void }) {
   </>;
 }
 
-function Settings({ notify, section, go }: { notify: (s: string) => void; section?: string; go: (path: string) => void }) {
-  const tab = ({ frakt: 'Frakt', 'moms-pant': 'Moms & pant', roller: 'Behörigheter' } as Record<string, string>)[section ?? 'frakt'] ?? 'Frakt';
-  const setTab = (value: string) => go(`/admin/installningar/${({ Frakt: 'frakt', 'Moms & pant': 'moms-pant', Behörigheter: 'roller' } as Record<string, string>)[value]}`);
-  const tabs = ['Frakt', 'Moms & pant', 'Behörigheter'];
-  return <><Heading kicker="Administration" title="Inställningar" description="Operativa regler, åtkomst och spårbarhet." /><div className="admin-panel"><div className="admin-panel-body"><div className="admin-tabs" role="group" aria-label="Inställningsavsnitt">{tabs.map((t) => <button className="admin-tab" type="button" key={t} aria-pressed={tab === t} onClick={() => setTab(t)} data-testid={`tab-settings-${t.toLowerCase().replaceAll(' ', '-')}`}>{t}</button>)}</div>
-    {tab === 'Frakt' && <ShippingSettingsView />}
-    {tab === 'Moms & pant' && <TaxSettingsView />}
-    {tab === 'Behörigheter' && <Panel title="Roller och behörigheter" subtitle="Exempelanvändare"><Table headers={['Namn', 'E-post', 'Katalog', 'Support', 'Ekonomi', 'Administration', 'Roll']} testId="table-roles"><tr><td>Ella Svensson</td><td>ella@selfit.se</td>{['check-ella-catalog', 'check-ella-support', 'check-ella-finance', 'check-ella-admin'].map((id, i) => <td key={id}><input type="checkbox" defaultChecked={i < 2} aria-label={`Behörighet ${['katalog', 'support', 'ekonomi', 'administration'][i]} för Ella Svensson`} data-testid={id} /></td>)}<td>Support</td></tr><tr><td>Martin Holm</td><td>martin@selfit.se</td>{['check-martin-catalog', 'check-martin-support', 'check-martin-finance', 'check-martin-admin'].map((id, i) => <td key={id}><input type="checkbox" defaultChecked={i !== 1} aria-label={`Behörighet ${['katalog', 'support', 'ekonomi', 'administration'][i]} för Martin Holm`} data-testid={id} /></td>)}<td>Administratör</td></tr></Table><div className="admin-panel-body"><Button small onClick={() => notify('Rollinställningar sparades lokalt.')} testId="button-save-roles">Spara behörigheter</Button><Button small onClick={() => notify('Dialog för ny medarbetare öppnades.')} testId="button-add-role-user">＋ Lägg till medarbetare</Button></div></Panel>}
-  </div></div></>;
+/** Inställningar → Moms och pant, och Användare och behörigheter. Samma sidhuvud som övriga sidor. */
+function Settings({ section, notify }: { notify: (s: string) => void; section?: string; go: (path: string) => void }) {
+  if (section === 'roller') return <><Heading kicker="Inställningar" title="Användare och behörigheter" description="Vem som får logga in i Admin och vad de får göra." />
+    <Panel title="Roller och behörigheter" subtitle="Exempelanvändare"><Table headers={['Namn', 'E-post', 'Katalog', 'Support', 'Ekonomi', 'Administration', 'Roll']} testId="table-roles"><tr><td>Ella Svensson</td><td>ella@selfit.se</td>{['check-ella-catalog', 'check-ella-support', 'check-ella-finance', 'check-ella-admin'].map((id, i) => <td key={id}><input type="checkbox" defaultChecked={i < 2} aria-label={`Behörighet ${['katalog', 'support', 'ekonomi', 'administration'][i]} för Ella Svensson`} data-testid={id} /></td>)}<td>Support</td></tr><tr><td>Martin Holm</td><td>martin@selfit.se</td>{['check-martin-catalog', 'check-martin-support', 'check-martin-finance', 'check-martin-admin'].map((id, i) => <td key={id}><input type="checkbox" defaultChecked={i !== 1} aria-label={`Behörighet ${['katalog', 'support', 'ekonomi', 'administration'][i]} för Martin Holm`} data-testid={id} /></td>)}<td>Administratör</td></tr></Table><div className="admin-panel-body"><Button small onClick={() => notify('Rollinställningar sparades lokalt.')} testId="button-save-roles">Spara behörigheter</Button><Button small onClick={() => notify('Dialog för ny medarbetare öppnades.')} testId="button-add-role-user">＋ Lägg till medarbetare</Button></div></Panel></>;
+  if (section === 'frakt') return <ShippingSettingsView />;
+  return <><Heading kicker="Inställningar" title="Moms och pant" description="Momssatser per produkttyp och pantbelopp. Ändras från ett datum, så att gamla ordrar behåller sina belopp." /><TaxSettingsView /></>;
 }
 
 function AdminWorkspace() {
@@ -508,6 +506,14 @@ function AdminWorkspace() {
   const [notice, setNotice] = useState('');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
+  // Sökfältet överst söker bland de riktiga produkterna (inte exempeldatan).
+  const [realProducts, setRealProducts] = useState<{ id: string; slug: string; name: string; brand: string }[]>([]);
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api/admin/products`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list) => setRealProducts(Array.isArray(list) ? list : []))
+      .catch(() => undefined);
+  }, []);
   const [productTypes, setProductTypes] = useState(defaultProductTypes);
   const [categoryFilters, setCategoryFilters] = useState(defaultCategoryFilters);
   const [mediaItems, setMediaItems] = useState(defaultMediaItems);
@@ -544,11 +550,10 @@ function AdminWorkspace() {
   if (route === '/admin/logga-in') return <Login onSubmit={() => undefined} />;
   const searchTerm = globalSearch.trim().toLocaleLowerCase('sv-SE');
   const matchingProducts = searchTerm
-    ? productRows.filter((product) => `${product.name} ${product.brand} ${product.slug}`.toLocaleLowerCase('sv-SE').includes(searchTerm)).slice(0, 4)
+    ? realProducts.filter((product) => `${product.name} ${product.brand} ${product.slug}`.toLocaleLowerCase('sv-SE').includes(searchTerm)).slice(0, 6)
     : [];
-  const matchingOrders = searchTerm
-    ? operations.orders.filter((order) => `${order.id} ${order.email} ${order.sku} ${order.tracking}`.toLocaleLowerCase('sv-SE').includes(searchTerm)).slice(0, 4)
-    : [];
+  // Ordrar är exempeldata tills kassan finns, så de söks inte här än.
+  const matchingOrders: { id: string; email: string }[] = [];
   const openSearchResult = (path: string) => {
     setGlobalSearch('');
     go(path);
@@ -557,7 +562,7 @@ function AdminWorkspace() {
     event.preventDefault();
     const firstProduct = matchingProducts[0];
     const firstOrder = matchingOrders[0];
-    if (firstProduct) openSearchResult(`/admin/produkter/${firstProduct.slug}`);
+    if (firstProduct) openSearchResult(`/admin/produkter/${firstProduct.id}`);
     else if (firstOrder) openSearchResult(`/admin/order/${firstOrder.id}`);
   };
   const title = navGroups.flatMap((g) => g.links).find((link) => link.path === route || (link.path !== '/admin' && route.startsWith(`${link.path}/`)))?.label ?? 'Detaljer';
@@ -631,7 +636,7 @@ function AdminWorkspace() {
   const detailLabel = ({ '/admin/order/ny': 'Ny manuell order', '/admin/inkop/ny': 'Ny inköpsorder', '/admin/flyttar/ny': 'Ny lagerflytt', '/admin/inventering/ny': 'Starta inventering' } as Record<string, string>)[route] ?? detailTitles[route]
     ?? (detailStock ? operations.variants.find((v) => v.sku === decodeURIComponent(detailStock[1]))?.sku ?? 'Variant'
       : detailMedia ? mediaItems.find((item) => item.id === detailMedia[1])?.name ?? 'Bild'
-      : detailProduct ? productRows.find((item) => item.slug === detailProduct[1])?.name ?? 'Produkt'
+      : detailProduct ? realProducts.find((item) => item.id === detailProduct[1] || item.slug === detailProduct[1])?.name ?? 'Produkt'
         : detailType ? productTypes.find((item) => item.id === detailType[1])?.name ?? 'Produkttyp'
           : detailEmail ? ({ order: 'Orderbekräftelse', shipped: 'Skickad', delivered: 'Levererad', return: 'Retur / återbetalning', cancelled: 'Avbruten' } as Record<string, string>)[detailEmail[1]] ?? 'Mejlmall'
             : detailRedirect ? redirectRows.find((item) => item.id === detailRedirect[1])?.oldUrl ?? 'Ny omdirigering'
@@ -644,16 +649,16 @@ function AdminWorkspace() {
     <div className="admin-workspace"><header className="admin-topbar">
       <div className="admin-topbar-left"><Button small className="admin-mobile-menu-button" onClick={() => setMobileOpen(!mobileOpen)} testId="button-mobile-menu" ariaLabel="Visa eller dölj meny" ariaExpanded={mobileOpen} ariaControls={mobileOpen ? 'admin-mobile-navigation' : undefined}>Meny</Button><span>SELFIT · administration</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
       <form className="admin-top-search" role="search" onSubmit={submitGlobalSearch}>
-        <label className="admin-visually-hidden" htmlFor="admin-global-search">Sök produkter och ordrar</label>
-        <input id="admin-global-search" className="admin-control" type="search" value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setGlobalSearch(''); }} placeholder="Sök produkter eller ordrar" autoComplete="off" aria-controls={searchTerm ? 'admin-search-results' : undefined} aria-expanded={Boolean(searchTerm)} data-testid="input-admin-global-search" />
+        <label className="admin-visually-hidden" htmlFor="admin-global-search">Sök produkter</label>
+        <input id="admin-global-search" className="admin-control" type="search" value={globalSearch} onChange={(event) => setGlobalSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setGlobalSearch(''); }} placeholder="Sök produkter" autoComplete="off" aria-controls={searchTerm ? 'admin-search-results' : undefined} aria-expanded={Boolean(searchTerm)} data-testid="input-admin-global-search" />
         {searchTerm && <div id="admin-search-results" className="admin-search-results" role="region" aria-label="Sökresultat">
-          {matchingProducts.map((product) => <button key={product.slug} type="button" onClick={() => openSearchResult(`/admin/produkter/${product.slug}`)} data-testid={`admin-search-product-${product.slug}`}><strong>{product.name}</strong><span>Produkt · {product.brand}</span></button>)}
+          {matchingProducts.map((product) => <button key={product.slug} type="button" onClick={() => openSearchResult(`/admin/produkter/${product.id}`)} data-testid={`admin-search-product-${product.slug}`}><strong>{product.name}</strong><span>Produkt · {product.brand}</span></button>)}
           {matchingOrders.map((order) => <button key={order.id} type="button" onClick={() => openSearchResult(`/admin/order/${order.id}`)} data-testid={`admin-search-order-${order.id}`}><strong>{order.id}</strong><span>Order · {order.email}</span></button>)}
-          {matchingProducts.length === 0 && matchingOrders.length === 0 && <p role="status">Inga produkter eller ordrar matchar sökningen.</p>}
+          {matchingProducts.length === 0 && matchingOrders.length === 0 && <p role="status">Inga produkter matchar sökningen.</p>}
         </div>}
       </form>
-      <div className="admin-topbar-right"><label className="ops-role">Visningsroll (demo)<select className="admin-control" aria-label="Visningsroll (demo)" value={operations.role} onChange={(e) => commit((d) => { d.role = e.target.value; })}>{['Admin', 'Ekonomi', 'Katalog', 'Kundservice'].map((role) => <option key={role}>{role}</option>)}</select></label><span className="admin-user-chip" aria-label="Användare Ella Svensson" data-testid="text-admin-user">ES</span></div>
-    </header><main className="admin-content">{detailParent && !route.startsWith('/admin/produkter/') && !route.startsWith('/admin/rabatter/') && !route.startsWith('/admin/kampanjer/') && <div className="admin-detail-navigation"><button type="button" className="admin-btn" onClick={back} data-testid="button-detail-back">← Tillbaka</button><nav aria-label="Brödsmulor"><a href={backPath} onClick={(event) => { event.preventDefault(); back(); }}>{parentLabel}</a><span aria-hidden="true"> / </span><span aria-current="page">{detailLabel}</span></nav></div>}{notice && <div className="admin-inline-message" role="status" data-testid="status-global-notice">{notice}</div>}{page}</main></div>
+      <div className="admin-topbar-right"><a className="admin-btn small" href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`} target="_blank" rel="noopener" data-testid="link-open-store">Öppna butiken ↗</a></div>
+    </header><main className="admin-content">{detailParent && !route.startsWith('/admin/produkter/') && !route.startsWith('/admin/rabatter/') && !route.startsWith('/admin/kampanjer/') && <div className="admin-detail-navigation"><button type="button" className="admin-btn" onClick={back} data-testid="button-detail-back">← Tillbaka</button><nav aria-label="Brödsmulor"><a href={backPath} onClick={(event) => { event.preventDefault(); back(); }}>{parentLabel}</a><span aria-hidden="true"> / </span><span aria-current="page">{detailLabel}</span></nav></div>}{notice && <div className="admin-inline-message" role="status" data-testid="status-global-notice">{notice}</div>}{demoNoteFor(route) && <DemoBanner note={demoNoteFor(route)!} />}{page}</main></div>
   </div></div></AdminNavigationContext.Provider>;
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { call } from './discountViews';
+import { PageHeading } from './adminUi';
 
 /**
  * Admin → Inställningar → Backup. Laddar ner databasen (och bilderna) som en fil att spara på datorn.
@@ -44,9 +45,7 @@ export function BackupView() {
 
   return (
     <div className="pf">
-      <div className="pf-top">
-        <h1>Backup</h1>
-      </div>
+      <PageHeading kicker="Inställningar" title="Backup" description="Ladda ner allt som sparats i Admin som en fil att spara på datorn." />
       {error && (
         <p className="pf-error" role="alert">
           {error}

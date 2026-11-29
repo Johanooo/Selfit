@@ -550,3 +550,11 @@
 .admin-root .admin-nav-sublink[aria-current="page"] { box-shadow: inset 3px 0 var(--c-primary); }
 /* Menyn rullar om den blir högre än fönstret. */
 .admin-root > .admin-shell > .admin-sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+
+/* ---------- Gemensamt: klickbara rader och exempeldata ---------- */
+.admin-root .admin-row-link { cursor: pointer; }
+.admin-root .admin-row-link:hover > td, .admin-root .admin-row-link:hover > th { background: var(--c-primary-soft); }
+.admin-root .admin-row-link:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
+.admin-root .admin-demo-banner { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid #f1d58a; border-radius: var(--radius-sm); background: #fff8e1; color: #6b4e00; font-size: var(--fs-xs); }
+.admin-root .admin-demo-banner strong { text-transform: uppercase; letter-spacing: 0.04em; }
+.admin-root .admin-nav-demo { margin-left: auto; padding: 0 6px; border-radius: 999px; background: #fff3cd; color: #8a6100; font-size: 10px; font-weight: 700; }

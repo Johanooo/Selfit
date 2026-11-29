@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { call } from './discountViews';
+import { PageHeading } from './adminUi';
 
 /**
  * Admin → Papperskorg. Det som tas bort med ✕ hamnar här och kan läggas tillbaka i 30 dagar.
@@ -101,15 +102,20 @@ export function TrashView({ go }: { go: (path: string) => void }) {
 
   return (
     <div className="pf">
-      <div className="pf-top">
-        <h1>Papperskorg</h1>
+      <PageHeading
+        kicker="Rapporter"
+        title="Papperskorg"
+        description="Det du tar bort i Admin hamnar här och kan läggas tillbaka i 30 dagar. Sedan raderas det automatiskt."
+        actions={
+          <>
         {rows && rows.length > 0 && (
-          <button type="button" className={`pf-btn ghost pf-top-action${confirm === 'all' ? ' danger' : ''}`} onClick={emptyAll} disabled={busy === 'all'} data-testid="button-empty-trash">
+          <button type="button" className={`pf-btn ghost${confirm === 'all' ? ' danger' : ''}`} onClick={emptyAll} disabled={busy === 'all'} data-testid="button-empty-trash">
             {confirm === 'all' ? 'Klicka igen för att radera allt för gott' : 'Töm papperskorgen'}
           </button>
         )}
-      </div>
-      <p className="pf-help">Det du tar bort i Admin hamnar här och kan läggas tillbaka i 30 dagar. Sedan raderas det automatiskt.</p>
+          </>
+        }
+      />
       {message && (
         <p className={message.kind === 'error' ? 'pf-error' : 'admin-inline-message'} role={message.kind === 'error' ? 'alert' : 'status'} data-testid="status-trash">
           {message.text}{' '}

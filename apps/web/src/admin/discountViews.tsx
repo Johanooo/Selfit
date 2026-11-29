@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearch } from 'wouter';
 import { categories, subcategoriesOf } from '@/data/categories';
 import { freeShippingPhrase, shipping } from '@/data/shipping';
+import { PageHeading } from './adminUi';
 
 /**
  * Admin → Marknadsföring → Rabatter. Upplägget följer Shopify:
@@ -217,12 +218,16 @@ function DiscountList({ go }: { go: (path: string) => void }) {
 
   return (
     <div className="pf">
-      <div className="pf-top">
-        <h1>Rabatter</h1>
-        <button type="button" className="pf-btn primary pf-top-action" onClick={() => setPicking(true)} data-testid="button-create-discount">
-          Skapa rabatt
-        </button>
-      </div>
+      <PageHeading
+        kicker="Marknadsföring"
+        title="Rabatter"
+        description="Rabattkoder som kunden skriver i kassan, och automatiska rabatter som dras direkt i varukorgen."
+        actions={
+          <button type="button" className="pf-btn primary" onClick={() => setPicking(true)} data-testid="button-create-discount">
+            Skapa rabatt
+          </button>
+        }
+      />
       {error && (
         <p className="pf-error" role="alert">
           {error}
