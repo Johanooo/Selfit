@@ -22,7 +22,7 @@ const newId = (p: string) => `${p}_${randomBytes(6).toString('hex')}`;
 /** Varianternas namn, t.ex. "PWO+ Pre-workout · Blåbär · 12-pack". */
 async function variantNames(db: Db, ids?: string[]) {
   const rows = await db
-    .select({ id: s.variants.id, sku: s.variants.sku, flavour: s.variants.flavourSlug, pack: s.variants.packSize, sizeLabel: s.variants.sizeLabel, status: s.variants.status, familyId: s.productFamilies.id, product: s.productFamilies.name, productStatus: s.productFamilies.status })
+    .select({ id: s.variants.id, sku: s.variants.sku, gtin: s.variants.gtin, flavour: s.variants.flavourSlug, pack: s.variants.packSize, sizeLabel: s.variants.sizeLabel, status: s.variants.status, familyId: s.productFamilies.id, product: s.productFamilies.name, productStatus: s.productFamilies.status })
     .from(s.variants)
     .innerJoin(s.productFamilies, eq(s.productFamilies.id, s.variants.familyId))
     .where(ids ? inArray(s.variants.id, ids) : undefined)
@@ -86,7 +86,7 @@ export function adminStockRoutes(db: Db) {
           const blocked = l?.blocked ?? 0;
           const available = Math.max(0, onHand - reserved - blocked);
           const reorderPoint = l?.reorderPoint ?? null;
-          return { variantId: n.id, sku: n.sku, product: n.product, label: n.label, onHand, reserved, blocked, available, reorderPoint, low: reorderPoint !== null && available <= reorderPoint, updatedAt: l?.updatedAt ?? null };
+          return { variantId: n.id, sku: n.sku, ean: n.gtin ?? '', product: n.product, label: n.label, onHand, reserved, blocked, available, reorderPoint, low: reorderPoint !== null && available <= reorderPoint, updatedAt: l?.updatedAt ?? null };
         }),
     });
   });

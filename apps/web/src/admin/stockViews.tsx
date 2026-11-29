@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { PageHeading, rowLink } from './adminUi';
 
 /**
@@ -24,6 +24,7 @@ interface Warehouse {
 interface StockRow {
   variantId: string;
   sku: string;
+  ean: string;
   product: string;
   label: string;
   onHand: number;
@@ -82,7 +83,7 @@ export function StockListView({ go }: { go: (path: string) => void }) {
   const [q, setQ] = useState('');
   const [onlyLow, setOnlyLow] = useState(false);
   const term = q.trim().toLowerCase();
-  const shown = (data?.rows ?? []).filter((r) => (!onlyLow || r.low) && (!term || `${r.product} ${r.label} ${r.sku}`.toLowerCase().includes(term)));
+  const shown = (data?.rows ?? []).filter((r) => (!onlyLow || r.low) && (!term || matchesSearch(r, term)));
   const lowCount = (data?.rows ?? []).filter((r) => r.low).length;
   const totals = useMemo(() => (data?.rows ?? []).reduce((t, r) => ({ onHand: t.onHand + r.onHand, reserved: t.reserved + r.reserved }), { onHand: 0, reserved: 0 }), [data]);
 
@@ -108,7 +109,7 @@ export function StockListView({ go }: { go: (path: string) => void }) {
         <section className="admin-panel">
           <div className="orders-toolbar">
             <WarehouseSelect data={data} value={data.warehouse} onChange={setWh} />
-            <input className="admin-control" type="search" placeholder="Sök produkt eller SKU" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Sök i saldot" data-testid="input-search-stock" />
+            <input className="admin-control" type="search" placeholder="Sök produkt, SKU eller EAN" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Sök i saldot" data-testid="input-search-stock" />
             <label className="admin-check">
               <input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} data-testid="check-only-low" /> Bara lågt saldo ({lowCount})
             </label>
@@ -397,6 +398,134 @@ export function StockDetailView({ id, go, onTitleChange }: { id: string; go: (pa
   );
 }
 
+// ---------------------------------------------------------------- Sök vara
+
+/**
+ * Matchar alla ord i sökningen, t.ex. "mango 12". Långa sifferserier (8+ siffror) söks i EAN-koden,
+ * annars i namn, smak, storlek och SKU. (Annars skulle "12" träffa EAN-koder som 0735012…)
+ */
+export function matchesSearch(r: Pick<StockRow, 'product' | 'label' | 'sku' | 'ean'>, query: string) {
+  const text = `${r.product} ${r.label} ${r.sku}`.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => (/^\d{8,}$/.test(w) ? (r.ean ?? '').includes(w) : text.includes(w)));
+}
+
+/** Hur bra en träff är: hela ord (t.ex. "12" i "12-pack") före delar av ord. */
+function searchScore(r: Pick<StockRow, 'product' | 'label' | 'sku'>, query: string) {
+  const words = `${r.product} ${r.label} ${r.sku}`.toLowerCase().split(/[^a-z0-9åäö+]+/);
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .reduce((n, w) => n + (words.includes(w) ? 2 : words.some((x) => x.startsWith(w)) ? 1 : 0), 0);
+}
+
+/**
+ * Sökfält för att välja en vara. Skriv några ord eller skanna streckkoden (EAN).
+ * Piltangenter och Enter väljer. En exakt EAN-träff väljs direkt (streckkodsläsare skickar Enter).
+ */
+function VariantSearch({ options, value, onPick, index, exclude }: { options: StockRow[]; value: string; onPick: (variantId: string) => void; index: number; exclude: string[] }) {
+  const current = options.find((o) => o.variantId === value);
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const hits = q.trim()
+    ? options
+        .filter((o) => matchesSearch(o, q) && !exclude.includes(o.variantId))
+        .sort((a, b) => searchScore(b, q) - searchScore(a, q))
+        .slice(0, 12)
+    : [];
+  const pick = (id: string) => {
+    onPick(id);
+    setQ('');
+    setOpen(false);
+    setActive(0);
+  };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setOpen(true);
+      setActive((a) => Math.min(a + 1, hits.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((a) => Math.max(a - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault(); // skicka inte formuläret
+      const exact = options.find((o) => o.ean && o.ean === q.trim());
+      if (exact) pick(exact.variantId);
+      else if (hits[active]) pick(hits[active].variantId);
+    } else if (e.key === 'Escape') setOpen(false);
+  };
+  if (current)
+    return (
+      <div className="stock-picked">
+        <span>
+          <strong>{current.product}</strong>
+          <span className="admin-muted">
+            {current.label ? ` · ${current.label}` : ''} · {current.sku} · i lager nu: {current.onHand}
+          </span>
+        </span>
+        <button type="button" className="pf-link" onClick={() => onPick('')} aria-label={`Byt vara på rad ${index + 1}`}>
+          Byt
+        </button>
+      </div>
+    );
+  return (
+    <div className="stock-search">
+      <input
+        className="admin-control"
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setOpen(true);
+          setActive(0);
+        }}
+        onKeyDown={onKey}
+        onFocus={() => setOpen(true)}
+        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+        placeholder="Sök vara, t.ex. mango 12, eller skanna streckkoden"
+        aria-label={`Sök vara rad ${index + 1}`}
+        role="combobox"
+        aria-expanded={open && hits.length > 0}
+        aria-controls={`stock-hits-${index}`}
+        autoComplete="off"
+        data-testid={`input-receipt-search-${index}`}
+      />
+      {open && q.trim() && (
+        <ul className="stock-hits" id={`stock-hits-${index}`} role="listbox">
+          {hits.length === 0 ? (
+            <li className="admin-muted stock-hit-empty">Ingen vara matchar "{q}".</li>
+          ) : (
+            hits.map((h, i) => (
+              <li key={h.variantId}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={i === active}
+                  className={i === active ? 'is-active' : ''}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => pick(h.variantId)}
+                  data-testid={`option-receipt-${h.variantId}`}
+                >
+                  <strong>{h.product}</strong>
+                  <span className="admin-muted">
+                    {h.label ? `${h.label} · ` : ''}
+                    {h.sku} · i lager {h.onHand}
+                  </span>
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- Inleveranser
 
 interface Receipt {
@@ -415,6 +544,7 @@ export function ReceiptsView({ go }: { go: (path: string) => void }) {
   const [supplier, setSupplier] = useState('');
   const [reference, setReference] = useState('');
   const [lines, setLines] = useState<{ variantId: string; quantity: string }[]>([{ variantId: '', quantity: '' }]);
+  const qtyRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
   const loadList = () =>
@@ -481,22 +611,42 @@ export function ReceiptsView({ go }: { go: (path: string) => void }) {
               </thead>
               <tbody>
                 {lines.map((l, i) => {
-                  const cur = options.find((o) => o.variantId === l.variantId);
                   return (
                     <tr key={i}>
                       <td>
-                        <select className="admin-control" value={l.variantId} onChange={(e) => setLine(i, { variantId: e.target.value })} aria-label={`Vara ${i + 1}`} data-testid={`select-receipt-variant-${i}`}>
-                          <option value="">Välj vara</option>
-                          {options.map((o) => (
-                            <option key={o.variantId} value={o.variantId}>
-                              {name(o)} ({o.sku})
-                            </option>
-                          ))}
-                        </select>
-                        {cur && <div className="admin-muted">I lager nu: {cur.onHand}</div>}
+                        <VariantSearch
+                          options={options}
+                          value={l.variantId}
+                          index={i}
+                          exclude={lines.filter((_, j) => j !== i).map((x) => x.variantId)}
+                          onPick={(variantId) => {
+                            setLine(i, { variantId });
+                            // Hoppa till antalet direkt efter att varan valts.
+                            if (variantId) window.setTimeout(() => qtyRefs.current[i]?.focus(), 0);
+                          }}
+                        />
                       </td>
                       <td>
-                        <input className="admin-control" type="number" min={1} value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} aria-label={`Antal ${i + 1}`} data-testid={`input-receipt-qty-${i}`} />
+                        <input
+                          ref={(el) => {
+                            qtyRefs.current[i] = el;
+                          }}
+                          className="admin-control"
+                          type="number"
+                          min={1}
+                          value={l.quantity}
+                          onChange={(e) => setLine(i, { quantity: e.target.value })}
+                          onKeyDown={(e) => {
+                            // Enter i antalet: ny rad och tillbaka till sökfältet (snabbt med streckkodsläsare).
+                            if (e.key === 'Enter' && i === lines.length - 1 && l.variantId && Number(l.quantity) > 0) {
+                              e.preventDefault();
+                              setLines([...lines, { variantId: '', quantity: '' }]);
+                              window.setTimeout(() => document.querySelector<HTMLInputElement>(`[data-testid="input-receipt-search-${i + 1}"]`)?.focus(), 0);
+                            }
+                          }}
+                          aria-label={`Antal ${i + 1}`}
+                          data-testid={`input-receipt-qty-${i}`}
+                        />
                       </td>
                       <td>
                         {lines.length > 1 && (
@@ -591,7 +741,7 @@ export function CountView({ go }: { go: (path: string) => void }) {
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
   const term = q.trim().toLowerCase();
-  const rows = (data?.rows ?? []).filter((r) => !term || `${r.product} ${r.label} ${r.sku}`.toLowerCase().includes(term));
+  const rows = (data?.rows ?? []).filter((r) => !term || matchesSearch(r, term));
   const filled = (data?.rows ?? []).filter((r) => counted[r.variantId] !== undefined && counted[r.variantId] !== '');
   const diffs = filled.filter((r) => Number(counted[r.variantId]) !== r.onHand);
 
@@ -620,7 +770,7 @@ export function CountView({ go }: { go: (path: string) => void }) {
           <section className="admin-panel">
             <div className="orders-toolbar">
               <WarehouseSelect data={data} value={data.warehouse} onChange={setWh} />
-              <input className="admin-control" type="search" placeholder="Sök produkt eller SKU" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Sök" />
+              <input className="admin-control" type="search" placeholder="Sök produkt, SKU eller EAN" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Sök" />
               <span className="admin-muted">
                 {filled.length} räknade · {diffs.length} med skillnad
               </span>

@@ -636,3 +636,11 @@
 .admin-root .stock-receipt-lines td:first-child { width: 65%; }
 .admin-root .stock-count-input { width: 100px; }
 .admin-root .stock-count-comment { flex: 1; max-width: 420px; }
+/* Sök vara (inleverans): lista med träffar under fältet. */
+.admin-root .stock-search { position: relative; }
+.admin-root .stock-hits { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; background: #fff; border: 1px solid var(--c-border-strong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.12); max-height: 320px; overflow: auto; }
+.admin-root .stock-hits button { width: 100%; display: grid; gap: 2px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; font: inherit; font-size: var(--fs-sm); }
+.admin-root .stock-hits button.is-active { background: var(--c-primary-soft); }
+.admin-root .stock-hit-empty { padding: 8px 10px; font-size: var(--fs-sm); }
+.admin-root .stock-picked { display: flex; justify-content: space-between; gap: var(--space-3); align-items: center; padding: 8px 10px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface, #faf9fc); font-size: var(--fs-sm); }
+.admin-root .stock-search .admin-control { width: 100%; }
