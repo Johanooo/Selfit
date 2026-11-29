@@ -26,7 +26,6 @@ import {
   ManualOrdersView,
   OrderAdditionalDetails,
   PurchaseOrdersView,
-  ReportsView,
 } from './businessAdminViews';
 import { AdminNavigationContext, announcePrototypeAction, NavigableRows, readRowDetail, recordRowProps, RowDetailView, useAdminListState } from './adminInteractions';
 import { DiscountsView } from './discountViews';
@@ -40,6 +39,7 @@ import { AdminAuthGate, useAdminUser } from './auth';
 import { AccountView, UsersView } from './usersView';
 import { CustomerDetailView2, CustomersListView, OrderDetailView, OrdersListView } from './ordersAdminView';
 import { CountView, ReceiptsView, StockDetailView, StockListView } from './stockViews';
+import { ReportsView } from './reportsView';
 import { permissionForRoute } from '@/data/adminRoles';
 import { MediaLibraryView } from './mediaLibraryView';
 import { OperationsProvider, useOperations, balance, batchStatus, money } from './operationsModel';
@@ -611,7 +611,7 @@ function AdminWorkspace() {
   else if (detailCustomer) page = <CustomerDetailView2 key={detailCustomer[1]} id={detailCustomer[1]} go={go} />;
   else if (route === '/admin/manuella-order' || route === '/admin/order/ny') page = <ManualOrderForm go={go} notify={notify} />;
   else if (route === '/admin/inkop' || route === '/admin/inleveranser' || route === '/admin/inkopsordrar') page = <ReceiptsView go={go} />;
-  else if (route === '/admin/rapporter') page = <ReportsView />;
+  else if (route === '/admin/rapporter') page = <ReportsView go={go} />;
   else if (route === '/admin/kategorier') page = <CategoriesAdminView go={go} />;
   else if (route === '/admin/produkttyper' || detailType) page = <ProductTypesAdminView go={go} />;
   else if (route === '/admin/media' || detailMedia) page = <MediaLibraryPage />;

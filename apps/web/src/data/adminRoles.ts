@@ -107,7 +107,7 @@ export function permissionsForApi(method: string, path: string): Permission[] | 
 
   if (is('/admin/users')) return ['users'];
   if (is('/admin/backup')) return ['settings'];
-  if (is('/admin/audit')) return ['reports'];
+  if (is('/admin/audit') || is('/admin/reports')) return ['reports'];
   if (is('/admin/trash')) return method === 'DELETE' ? ['purge'] : ['trash'];
   if (is('/admin/settings')) {
     const key = p.split('/')[3] ?? '';

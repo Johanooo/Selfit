@@ -19,6 +19,7 @@ import { adminUserRoutes } from './routes/adminUsers.ts';
 import { checkoutRoutes } from './routes/checkout.ts';
 import { adminOrderRoutes } from './routes/adminOrders.ts';
 import { adminStockRoutes } from './routes/adminStock.ts';
+import { adminReportRoutes } from './routes/adminReports.ts';
 import { requireAdmin } from './lib/adminAuth.ts';
 import { pageRoutes } from './routes/pages.ts';
 import { settingsRoutes } from './routes/settings.ts';
@@ -56,6 +57,7 @@ export function createApp(db: Db, opts: { adminAuth?: boolean } = {}) {
   app.route('/', checkoutRoutes(db));
   app.route('/', adminOrderRoutes(db));
   app.route('/', adminStockRoutes(db));
+  app.route('/', adminReportRoutes(db));
   app.route('/', taxRoutes(db));
   // Ändras momsen på en produkttyp rättas varianterna direkt.
   app.route('/', taxonomyRoutes(db, () => syncVatClasses(db)));

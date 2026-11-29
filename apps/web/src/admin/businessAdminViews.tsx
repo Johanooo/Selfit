@@ -263,61 +263,6 @@ export function PurchaseOrdersView({ notify, go }: ActionProps) {
   </>;
 }
 
-const reportProducts = [
-  { name: 'PWO+ Pre-workout', variant: 'Blåbär · 12-pack', units: 184, revenue: 51336, stock: 4, warehouse: 'DSV 3PL · Jönköping', value: 448 },
-  { name: 'Kreatin Monohydrat', variant: 'Neutral · 300 g', units: 126, revenue: 31374, stock: 58, warehouse: 'DSV 3PL · Jönköping', value: 10440 },
-  { name: 'D-vitamin 50 µg', variant: '90 kapslar', units: 92, revenue: 8188, stock: 3, warehouse: 'Eget lager · Stockholm', value: 267 },
-  { name: 'PWO+ Pre-workout', variant: 'Jordgubb · 6-pack', units: 76, revenue: 11324, stock: 4, warehouse: 'DSV 3PL · Jönköping', value: 448 },
-  { name: 'Omega-3 Fiskolja', variant: '60 kapslar', units: 51, revenue: 9639, stock: 27, warehouse: 'Eget lager · Stockholm', value: 5103 },
-];
-
-export function ReportsView() {
-  const { state: operations } = useOperations();
-  const canFinance = ['Admin', 'Ekonomi'].includes(operations.role);
-  const [period, setPeriod] = useAdminListState('rapporter', 'period', 'Månad');
-  const [from, setFrom] = useAdminListState('rapporter', 'from', '2026-11-01');
-  const [to, setTo] = useAdminListState('rapporter', 'to', '2026-11-30');
-  const [sort, setSort] = useAdminListState<'units' | 'revenue'>('rapporter', 'sort', 'units');
-  const sorted = useMemo(() => [...reportProducts].sort((a, b) => b[sort] - a[sort]), [sort]);
-  const exportCsv = () => {
-    const content = [['Produkt', 'Variant', 'Sålda', 'Omsättning (kr)'], ...sorted.map((item) => [item.name, item.variant, String(item.units), String(item.revenue)])].map((line) => line.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(';')).join('\n');
-    const url = URL.createObjectURL(new Blob(['\ufeff', content], { type: 'text/csv;charset=utf-8' }));
-    const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'selfit-rapport-november-2026.csv'; document.body.append(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    announcePrototypeAction('CSV-rapport exporterad');
-  };
-  const bars = [42, 58, 48, 72, 61, 87, 66, 77, 52, 94, 70, 84, 61, 100, 74, 88, 56, 79, 64, 92, 70, 83, 60, 96];
-  return <>
-    <Heading kicker="Analys" title="Rapporter" description="Försäljning, produktutfall och lagervärde för lokala exempeldata." actions={<Button onClick={exportCsv} kind="primary" testId="button-export-report-csv">Exportera CSV</Button>} />
-    <div className="admin-toolbar business-admin-period">
-      <label className="admin-filter-label">Period<select className="admin-control" value={period} onChange={(event) => setPeriod(event.target.value)} data-testid="select-report-period">{['Dag', 'Vecka', 'Månad', 'Eget datumintervall'].map((item) => <option key={item}>{item}</option>)}</select></label>
-      {period === 'Eget datumintervall' && <><Field label="Från" id="report-from" type="date" value={from} onChange={setFrom} testId="input-report-from" /><Field label="Till" id="report-to" type="date" value={to} onChange={setTo} testId="input-report-to" /></>}
-      <span className="business-admin-subline" data-testid="text-report-range">{period === 'Eget datumintervall' ? `${from} – ${to}` : `${period} · november 2026`}</span>
-    </div>
-    <div className="business-admin-report-stats">
-      {[['Ordrar', '684'], ['Omsättning exkl. moms', '412 860 kr'], ['Moms', '49 543 kr'], ['Pant', '8 214 kr'], ['Frakt', '21 716 kr'], ['Rabatter', '−18 420 kr'], ['Återbetalningar', '−6 184 kr']].map(([label, value]) => <div className="admin-panel admin-stat" key={label} data-testid={`report-metric-${label.toLowerCase().replace(/\W+/g, '-')}`}><span className="admin-stat-label">{label}</span><strong>{value}</strong><div className="admin-stat-foot">1–30 november 2026</div></div>)}
-    </div>
-    <div className="admin-grid dashboard">
-      <Panel title="Försäljning över tid" subtitle="Daglig omsättning, exklusive moms"><div className="business-admin-chart" role="img" aria-label="Stapeldiagram över daglig försäljning under november 2026" data-testid="chart-sales"><div className="business-admin-bars">{bars.map((height, index) => <div className="business-admin-bar" key={index} style={{ height: `${height}%` }} title={`${index + 1} november`} data-testid={`bar-sales-${index + 1}`} />)}</div><div className="business-admin-chart-axis"><span>1 nov</span><span>10 nov</span><span>20 nov</span><span>30 nov</span></div></div></Panel>
-      <Panel title="Lageröversikt" subtitle="Inköpsvärde i tillgängligt saldo"><div className="business-admin-metric-grid"><div><span>Totalt lagervärde</span><strong data-testid="metric-inventory-value">186 420 kr</strong></div><div><span>Under miniminivå</span><strong data-testid="metric-low-stock-count">3 varianter</strong></div></div><div className="business-admin-warehouse-line"><strong>DSV 3PL · Jönköping</strong><span>142 680 kr</span></div><div className="business-admin-warehouse-line"><strong>Eget lager · Stockholm</strong><span>43 740 kr</span></div></Panel>
-    </div>
-    <Panel title="Lågt saldo per lager" subtitle="Varianter under miniminivå med aktuell lagerplats">
-      <Table headers={['Produkt', 'Variant', 'Saldo', 'Lager']} testId="table-low-stock-by-warehouse">{reportProducts.filter((item) => item.stock <= 4).map((item, index) => <tr key={`${item.name}-${item.variant}`} data-testid={`row-low-stock-report-${index}`}><td>{item.name}</td><td>{item.variant}</td><td><Status testId={`status-low-stock-report-${index}`}>{`${item.stock} st`}</Status></td><td>{item.warehouse}</td></tr>)}</Table>
-    </Panel>
-    <Panel title="Produkt- och variantförsäljning" subtitle="Omsättning och bruttomarginal exklusive moms, pant och frakt. Inköpspris hämtas från varianten.">
-      <div className="business-admin-sort-controls"><Button small onClick={() => setSort('units')} kind={sort === 'units' ? 'primary' : ''} testId="button-sort-sales-units">Flest sålda först</Button><Button small onClick={() => setSort('revenue')} kind={sort === 'revenue' ? 'primary' : ''} testId="button-sort-sales-revenue">Högst omsättning först</Button></div>
-      {!canFinance && <p className="ops-note">Marginal och inköpspris visas endast för ekonomi och admin.</p>}
-      <Table headers={['Produkt / variant', 'Sålda enheter', 'Omsättning exkl. moms', ...(canFinance ? ['Inköpspris / st · Endast ekonomi', 'Bruttomarginal kr', 'Bruttomarginal %'] : [])]} testId="table-product-sales">{sorted.map((item, index) => {
-        const sku = item.name.includes('PWO') ? item.variant.includes('12-pack') ? 'PWO-BL-12' : 'PWO-JO-06' : item.name.includes('Kreatin') ? 'KRE-300' : item.name.includes('D-vitamin') ? 'DVT-050' : 'OMG-120';
-        const variant = operations.variants.find((v) => v.sku === sku)!;
-        const revenue = item.revenue / (1 + variant.vat / 100); const margin = revenue - item.units * variant.cost;
-        return <tr key={sku} data-row-href={`/admin/produkter/${variant.productSlug}`} data-testid={`row-product-sales-${index}`}><td><strong>{variantLabel(variant)}</strong><span className="subtext">{sku}</span></td><td>{item.units} st</td><td>{money(revenue)}</td>{canFinance && <><td>{money(variant.cost)}</td><td>{money(margin)}</td><td>{(revenue ? margin / revenue * 100 : 0).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} %</td></>}</tr>;
-      })}</Table>
-    </Panel>
-    <div className="business-admin-future-grid" aria-label="Rapporter som kommer senare">
-      {['Konvertering', 'Övergivna kundvagnar', 'Återkommande kunder'].map((title) => <section className="admin-panel business-admin-future" key={title} data-testid={`placeholder-report-${title.toLowerCase().replace(/\s+/g, '-')}`}><span>Kommer senare</span><h2>{title}</h2><p>Rapporten är inte tillgänglig i den lokala prototypen.</p></section>)}
-    </div>
-  </>;
-}
 
 export function OrderAdditionalDetails({ order, go, notify }: { order: OrderRow; go: (path: string) => void; notify: (message: string) => void }) {
   const customer = initialCustomers.find((item) => item.email === order.email);

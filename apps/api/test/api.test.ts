@@ -1124,6 +1124,53 @@ describe('lager', () => {
   });
 });
 
+describe('rapporter', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  const customer = { email: 'rapport@example.se', phone: '070-000 00 00', firstName: 'Rut', lastName: 'Rapport', address: 'Gatan 2', zip: '702 10', city: 'Örebro' };
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date());
+
+  it('inköpspris sparas på varianten och syns i produkten', async () => {
+    const p = (await send('GET', '/admin/products/pf_pwo-plus')).body;
+    const i = p.variants.findIndex((v: any) => v.id === 'pwo-plus-mango-passion-6');
+    p.variants[i].cost = 75.5;
+    expect((await send('PUT', '/admin/products/pf_pwo-plus', p)).status).toBe(200);
+    const again = (await send('GET', '/admin/products/pf_pwo-plus')).body;
+    expect(again.variants[i].cost).toBe(75.5);
+    expect(again.variants.find((v: any) => v.id === 'pwo-plus-green-apple-6')?.cost ?? null).toBeNull();
+  });
+
+  it('räknar försäljning, vinst och kunder från betalda ordrar', async () => {
+    const before = (await send('GET', `/admin/reports?from=${today}&to=${today}`)).body;
+    const res = await send('POST', '/checkout', { lines: [{ variantId: 'pwo-plus-mango-passion-6', quantity: 3 }], customer, acceptTerms: true });
+    expect(res.status).toBe(200);
+    // Obetald order räknas inte.
+    expect((await send('GET', `/admin/reports?from=${today}&to=${today}`)).body.totals.orders).toBe(before.totals.orders);
+    await send('POST', `/orders/${res.body.number}/pay-test`, { token: res.body.token });
+
+    const r = (await send('GET', `/admin/reports?from=${today}&to=${today}`)).body;
+    expect(r.totals.orders).toBe(before.totals.orders + 1);
+    expect(Math.round((r.totals.sales - before.totals.sales) * 100)).toBe(Math.round(res.body.total * 100));
+    const row = r.products.find((p: any) => p.variantId === 'pwo-plus-mango-passion-6');
+    expect(row.units).toBe(3);
+    expect(row.cost).toBe(226.5); // 3 × 75,50 kr
+    expect(row.margin).toBeCloseTo(row.revenue - 226.5, 2);
+    expect(r.customers.buyers).toBeGreaterThanOrEqual(1);
+    expect(r.series).toHaveLength(1);
+    expect(r.stock.totalValue).toBeGreaterThan(0);
+    // Igår fanns ingen försäljning.
+    const y = new Date(Date.now() - 86_400_000);
+    const yesterday = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(y);
+    expect((await send('GET', `/admin/reports?from=${yesterday}&to=${yesterday}`)).body.totals.orders).toBe(0);
+  });
+
+  it('nekar för lång period', async () => {
+    expect((await send('GET', '/admin/reports?from=2020-01-01&to=2026-01-01')).status).toBe(400);
+  });
+});
+
 describe('inloggning och roller', () => {
   let auth: ReturnType<typeof createApp>;
   const jar = new Map<string, string>(); // en kaka per "webbläsare"

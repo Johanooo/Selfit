@@ -43,6 +43,19 @@ export async function currentPrices(db: Db, variantIds: string[], date: string):
   return out;
 }
 
+/** Inköpspris (öre) per variant som gäller ett visst datum. Varianter utan inköpspris saknas i svaret. */
+export async function currentCosts(db: Db, variantIds: string[], date: string): Promise<Map<string, number>> {
+  if (!variantIds.length) return new Map();
+  const rows = await db
+    .select({ variantId: s.purchaseCosts.variantId, amountOre: s.purchaseCosts.amountOre, validFrom: s.purchaseCosts.validFrom })
+    .from(s.purchaseCosts)
+    .where(inArray(s.purchaseCosts.variantId, variantIds))
+    .orderBy(desc(s.purchaseCosts.validFrom), desc(s.purchaseCosts.createdAt));
+  const out = new Map<string, number>();
+  for (const r of rows) if (r.validFrom <= date && !out.has(r.variantId)) out.set(r.variantId, r.amountOre);
+  return out;
+}
+
 const addDays = (date: string, days: number) => {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);

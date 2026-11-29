@@ -657,3 +657,18 @@
 .admin-root .faq-admin-list, .admin-root .type-list, .admin-root .cat-tree { gap: var(--space-3); }
 /* Rutor i ett rutnät ska aldrig nudda varandra. */
 .admin-root .admin-grid { row-gap: var(--space-4); }
+
+/* ---------- Rapporter ---------- */
+.admin-root .admin-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .admin-root .admin-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .admin-root .admin-grid.four { grid-template-columns: 1fr; } }
+.admin-root .report-bars { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(2px, 1fr); }
+.admin-root .report-breakdown td { padding: var(--space-2) 0; }
+.admin-root .report-breakdown .report-total td { font-weight: 800; border-top: 2px solid var(--c-border-strong); }
+.admin-root .report-mini-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
+.admin-root .report-mini-stats > div { padding: var(--space-3); border: 1px solid var(--c-border); border-radius: var(--radius-sm); background: var(--c-surface); }
+.admin-root .report-mini-stats span { display: block; color: var(--c-muted); font-size: var(--fs-xs); }
+.admin-root .report-mini-stats strong { display: block; margin-top: var(--space-1); font: 800 var(--fs-lg)/var(--lh-tight) var(--font-display); }
+.admin-root .report-mini-stats small { color: var(--c-muted); font-size: var(--fs-xs); }
+.admin-root .report-missing { color: var(--c-warning); font-size: var(--fs-xs); font-weight: 700; }
+.admin-root .admin-panel-body > * + * { margin-top: var(--space-3); }

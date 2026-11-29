@@ -12,7 +12,9 @@ import { getProductType } from '../../../web/src/data/productTypes.ts';
 import type { Db } from '../db/client.ts';
 import * as s from '../db/schema.ts';
 import { logChange } from '../lib/audit.ts';
-import { availableStock, currentPrices, today } from '../lib/pricing.ts';
+import { currentActor } from '../lib/adminAuth.ts';
+import { can } from '../../../web/src/data/adminRoles.ts';
+import { availableStock, currentCosts, currentPrices, today } from '../lib/pricing.ts';
 import type { ProductDisplay } from '../lib/storefront.ts';
 import { saveUpload } from './media.ts';
 import { moveToTrash, type TrashTable } from '../lib/trash.ts';
@@ -30,6 +32,8 @@ const variantInput = z.object({
   flavour: z.string().optional().nullable(),
   pack: z.number().int().positive().optional().nullable(),
   price: z.number().min(0, 'Priset kan inte vara negativt.').max(100000),
+  /** Inköpspris i kr exkl. moms. Internt, syns aldrig i butiken. null = inte angivet. */
+  cost: z.number().min(0, 'Inköpspriset kan inte vara negativt.').max(100000).optional().nullable(),
   stock: z.number().int().min(0).max(1000000),
   ean: z.string().trim().max(20).optional().default(''),
   sku: z.string().trim().max(60).optional().default(''),
@@ -188,7 +192,7 @@ async function readProduct(db: Db, id: string) {
     (a, b) => a.sortOrder - b.sortOrder || flavourIndex(a.flavourSlug) - flavourIndex(b.flavourSlug) || (a.packSize ?? 0) - (b.packSize ?? 0),
   );
   const ids = vars.map((v) => v.id);
-  const [price, stock] = await Promise.all([currentPrices(db, ids, today()), availableStock(db, ids)]);
+  const [price, stock, cost] = await Promise.all([currentPrices(db, ids, today()), availableStock(db, ids), currentCosts(db, ids, today())]);
   const { subcategory } = (await categoriesOf(db, [f])).get(f.id)!;
   return {
     id: f.id,
@@ -223,6 +227,7 @@ async function readProduct(db: Db, id: string) {
       flavour: v.flavourSlug,
       pack: v.packSize,
       price: (price.get(v.id) ?? 0) / 100,
+      cost: cost.has(v.id) ? cost.get(v.id)! / 100 : null,
       stock: stock.get(v.id) ?? 0,
       ean: v.gtin ?? '',
       sku: v.sku,
@@ -302,6 +307,7 @@ async function writeProduct(db: Db, input: ProductInput, existingId?: string) {
   }
   const curPrice = await currentPrices(db, input.variants.map((v) => v.id ?? ''), date);
   const curStock = await availableStock(db, input.variants.map((v) => v.id ?? ''));
+  const curCost = await currentCosts(db, input.variants.map((v) => v.id ?? ''), date);
   // Burkbilden (can:smak) hör till varianten. En ny variant (t.ex. när varianterna genereras om)
   // får samma bild som en tidigare variant med samma smak, så att ingen smak blir utan bild.
   const usesCans = oldVars.some((o) => o.image?.startsWith('can:'));
@@ -344,6 +350,15 @@ async function writeProduct(db: Db, input: ProductInput, existingId?: string) {
       const [todayRow] = await db.select().from(s.prices).where(and(eq(s.prices.variantId, vid), eq(s.prices.validFrom, date)));
       if (todayRow) await db.update(s.prices).set({ amountOre: ore }).where(eq(s.prices.id, todayRow.id));
       else await db.insert(s.prices).values({ id: newId('pr'), variantId: vid, amountOre: ore, validFrom: date, createdBy: 'Admin' });
+    }
+    // Inköpspris: ny rad när det ändras (samma dag skrivs över). Tomt fält ändrar inget.
+    if (v.cost !== undefined && v.cost !== null) {
+      const costOre = Math.round(v.cost * 100);
+      if (curCost.get(vid) !== costOre) {
+        const [todayCost] = await db.select().from(s.purchaseCosts).where(and(eq(s.purchaseCosts.variantId, vid), eq(s.purchaseCosts.validFrom, date)));
+        if (todayCost) await db.update(s.purchaseCosts).set({ amountOre: costOre }).where(eq(s.purchaseCosts.id, todayCost.id));
+        else await db.insert(s.purchaseCosts).values({ id: newId('pc'), variantId: vid, amountOre: costOre, validFrom: date });
+      }
     }
     // Lager: justering i eget lager via lagerhistoriken.
     const have = curStock.get(vid) ?? 0;
@@ -454,7 +469,11 @@ export function adminProductRoutes(db: Db) {
       const [bySlug] = await db.select({ id: s.productFamilies.id }).from(s.productFamilies).where(eq(s.productFamilies.slug, key));
       if (bySlug) p = await readProduct(db, bySlug.id);
     }
-    return p ? c.json(p) : c.json({ error: 'Produkten finns inte.' }, 404);
+    if (!p) return c.json({ error: 'Produkten finns inte.' }, 404);
+    // Inköpspriset är internt: bara roller som får ändra katalogen eller se rapporter ser det.
+    const role = currentActor()?.role;
+    if (role && !can(role, 'catalog') && !can(role, 'reports')) p = { ...p, variants: p.variants.map((v) => ({ ...v, cost: null })) };
+    return c.json(p);
   });
 
   const save = async (raw: unknown, id?: string) => {
@@ -503,6 +522,7 @@ export function adminProductRoutes(db: Db) {
           [pwoFlavours.find((f) => f.slug === v.flavour)?.name, v.pack ? `${v.pack}-pack` : ''].filter(Boolean).join(' · ') ||
           v.sku;
         if (b && b.price !== v.price) fields.push([`Pris ${label}`, `${b.price} kr`, `${v.price} kr`]);
+        if (b && b.cost !== v.cost && v.cost !== null) fields.push([`Inköpspris ${label}`, b.cost === null ? 'Inget' : `${b.cost} kr`, `${v.cost} kr`]);
         if (b && b.stock !== v.stock) fields.push([`Lager ${label}`, b.stock, v.stock]);
       }
       const details = fields.filter(([, a, b]) => JSON.stringify(a) !== JSON.stringify(b)).map(([field, from, to]) => ({ field, from, to }));

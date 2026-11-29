@@ -39,6 +39,8 @@ interface FormVariant {
   flavour?: string | null;
   pack?: number | null;
   price: number;
+  /** Inköpspris i kr exkl. moms (internt). null = inte angivet. */
+  cost?: number | null;
   stock: number;
   ean: string;
   sku: string;
@@ -322,7 +324,7 @@ export function ProductFormView({ id, go, onTitleChange }: { id?: string; go: (p
     const template = form.variants[0] ?? emptyVariant();
     const variants = combos.map((options) => {
       const same = form.variants.find((v) => opts.every((o) => v.options[o.name] === options[o.name]));
-      return same ? { ...same, options } : { ...emptyVariant(), price: template.price, options };
+      return same ? { ...same, options } : { ...emptyVariant(), price: template.price, cost: template.cost ?? null, options };
     });
     setForm({ ...form, optionNames: opts.map((o) => o.name), variants });
   };
@@ -556,6 +558,12 @@ export function ProductFormView({ id, go, onTitleChange }: { id?: string; go: (p
                     <span>kr</span>
                   </div>
                 </Field>
+                <Field id="p-cost" label="Inköpspris">
+                  <div className="pf-affix">
+                    <input id="p-cost" className="pf-input" type="number" min={0} step="0.01" inputMode="decimal" value={form.variants[0].cost ?? ''} placeholder="–" onChange={(e) => setVariant(0, { cost: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} data-testid="input-product-cost" />
+                    <span>kr</span>
+                  </div>
+                </Field>
                 <Field id="p-stock" label="Antal i lager">
                   <input id="p-stock" className="pf-input" type="number" min={0} value={form.variants[0].stock} onChange={(e) => setVariant(0, { stock: Math.max(0, Math.round(Number(e.target.value))) })} data-testid="input-product-stock" />
                 </Field>
@@ -563,7 +571,7 @@ export function ProductFormView({ id, go, onTitleChange }: { id?: string; go: (p
                   <input id="p-ean" className="pf-input" inputMode="numeric" value={form.variants[0].ean} onChange={(e) => setVariant(0, { ean: e.target.value.replace(/\D/g, '') })} />
                 </Field>
               </div>
-              <p className="pf-help">Priset anges inklusive moms.</p>
+              <p className="pf-help">Priset anges inklusive moms. Inköpspriset anges exklusive moms, syns aldrig i butiken och används för vinst och lagervärde i Rapporter.</p>
             </Card>
           )}
 
@@ -645,6 +653,7 @@ export function ProductFormView({ id, go, onTitleChange }: { id?: string; go: (p
                       <tr>
                         <th scope="col">Variant</th>
                         <th scope="col">Pris</th>
+                        <th scope="col">Inköpspris</th>
                         <th scope="col">I lager</th>
                         <th scope="col">Streckkod</th>
                         <th scope="col">Säljs</th>
@@ -659,6 +668,12 @@ export function ProductFormView({ id, go, onTitleChange }: { id?: string; go: (p
                             <td>
                               <div className="pf-affix">
                                 <input className="pf-input" type="number" min={0} inputMode="decimal" aria-label={`Pris för ${label}`} value={v.price || ''} placeholder="0" onChange={(e) => setVariant(i, { price: Number(e.target.value) })} data-testid={`input-variant-price-${i}`} />
+                                <span>kr</span>
+                              </div>
+                            </td>
+                            <td>
+                              <div className="pf-affix">
+                                <input className="pf-input" type="number" min={0} step="0.01" inputMode="decimal" aria-label={`Inköpspris för ${label}`} value={v.cost ?? ''} placeholder="–" onChange={(e) => setVariant(i, { cost: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} data-testid={`input-variant-cost-${i}`} />
                                 <span>kr</span>
                               </div>
                             </td>
@@ -682,6 +697,7 @@ export function ProductFormView({ id, go, onTitleChange }: { id?: string; go: (p
                     Använd första radens pris på alla varianter
                   </button>
                 )}
+                <p className="pf-help">Inköpspriset anges exklusive moms. Det syns aldrig i butiken och används för vinst och lagervärde i Rapporter.</p>
               </>
             )}
           </Card>
