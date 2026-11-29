@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_FAVICON, DEFAULT_LOGO, defaultBranding } from '@/data/branding';
+import { PageHeading } from './adminUi';
 import { MediaPicker, uploadImage, type MediaItem } from './mediaViews';
 import { SaveBar, useSettingsForm } from './storeSettingsViews';
 
@@ -85,23 +86,17 @@ export function BrandingAdminView() {
   };
 
   const isJpeg = /\.jpe?g$/i.test(b.logo);
-  const notSquare = icon && Math.abs(icon.w - icon.h) > Math.max(icon.w, icon.h) * 0.05;
+  const notSquare = b.favicon !== DEFAULT_FAVICON && icon && Math.abs(icon.w - icon.h) > Math.max(icon.w, icon.h) * 0.05;
   const tooSmall = icon && Math.max(icon.w, icon.h) < 48 && !b.favicon.endsWith('.svg');
 
+  const footerWhite = b.footerLogo === 'white';
   return (
     <>
-      <div className="admin-page-heading">
-        <div>
-          <p className="admin-kicker">Innehåll</p>
-          <h1>Logga och favicon</h1>
-          <p>
-            Loggan syns i sidhuvudet, menyn, kassan och sidfoten. Faviconen är den lilla ikonen i webbläsarfliken.{' '}
-            <a href={`${base}/`} target="_blank" rel="noopener">
-              Öppna butiken
-            </a>
-          </p>
-        </div>
-      </div>
+      <PageHeading
+        kicker="Innehåll"
+        title="Logga och favicon"
+        description="Loggan syns i sidhuvudet, menyn, kassan och sidfoten. Faviconen är den lilla ikonen i webbläsarfliken."
+      />
       {(error || (form.status.kind === 'error' && !form.loaded)) && (
         <div className="admin-inline-message" role="alert">
           {error || form.status.text}
@@ -116,56 +111,107 @@ export function BrandingAdminView() {
               <p>Bäst är en PNG eller WebP med genomskinlig bakgrund, gärna bredare än hög.</p>
             </div>
           </div>
-          <div className="brand-preview brand-preview--header" aria-label="Förhandsvisning av sidhuvudet">
-            <span className="brand-preview-menu" aria-hidden="true">☰</span>
-            <img src={url(b.logo)} alt="Loggan i sidhuvudet" style={{ width: b.logoWidth }} data-testid="img-logo-preview" />
-            <span className="brand-preview-bag" aria-hidden="true">🛍</span>
-          </div>
-          <div className="brand-preview brand-preview--footer" aria-label="Förhandsvisning av sidfoten">
-            <img src={url(b.logo)} alt="Loggan i sidfoten" style={{ width: Math.min(b.logoWidth, 160), filter: b.footerLogo === 'white' ? 'brightness(0) invert(1)' : undefined }} />
-          </div>
-          <div className="admin-actions brand-buttons">
-            <button type="button" className="admin-btn small" onClick={() => setPicker('logo')} data-testid="button-pick-logo">
-              Välj från mediebiblioteket
-            </button>
-            <label className="admin-btn small">
-              {busy === 'logo' ? 'Laddar upp …' : 'Ladda upp ny logga'}
-              <input type="file" accept="image/png,image/webp,image/jpeg" hidden onChange={(e) => void upload('logo', e.target.files)} data-testid="input-logo-upload" />
-            </label>
-            {b.logo !== DEFAULT_LOGO && (
-              <button type="button" className="admin-btn small" onClick={() => form.set('logo', DEFAULT_LOGO)}>
-                Använd SELFIT-loggan igen
+          <div className="brand-body">
+            <div className="brand-block">
+              <span className="brand-label">Förhandsvisning</span>
+              <div className="brand-stage">
+                <div className="brand-preview brand-preview--header" aria-label="Förhandsvisning av sidhuvudet">
+                  <span className="brand-preview-menu" aria-hidden="true">☰</span>
+                  <img src={url(b.logo)} alt="Loggan i sidhuvudet" style={{ width: b.logoWidth }} data-testid="img-logo-preview" />
+                  <span className="brand-preview-bag" aria-hidden="true">🛍</span>
+                </div>
+                <div className="brand-preview brand-preview--footer" aria-label="Förhandsvisning av sidfoten">
+                  <img src={url(b.logo)} alt="Loggan i sidfoten" style={{ width: Math.min(b.logoWidth, 160), filter: footerWhite ? 'brightness(0) invert(1)' : undefined }} />
+                </div>
+                <div className="brand-stage-caption">
+                  <span>Sidhuvud</span>
+                  <span>Sidfot</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="brand-buttons">
+              <label className="admin-btn primary">
+                {busy === 'logo' ? 'Laddar upp …' : 'Ladda upp ny logga'}
+                <input type="file" accept="image/png,image/webp,image/jpeg" hidden onChange={(e) => void upload('logo', e.target.files)} data-testid="input-logo-upload" />
+              </label>
+              <button type="button" className="admin-btn" onClick={() => setPicker('logo')} data-testid="button-pick-logo">
+                Välj från mediebiblioteket
               </button>
-            )}
-          </div>
-          {isJpeg && <p className="admin-field-hint">JPEG har alltid en bakgrund (oftast vit). Ladda gärna upp en PNG i stället, så smälter loggan in i sidan.</p>}
-          {form.errors.logo && <p className="admin-field-error">{form.errors.logo}</p>}
+              {b.logo !== DEFAULT_LOGO && (
+                <button type="button" className="admin-btn ghost" onClick={() => form.set('logo', DEFAULT_LOGO)}>
+                  Använd SELFIT-loggan igen
+                </button>
+              )}
+            </div>
+            {isJpeg && <div className="admin-notice">JPEG har alltid en bakgrund (oftast vit). Ladda gärna upp en PNG i stället, så smälter loggan in i sidan.</div>}
+            {form.errors.logo && <p className="admin-field-error">{form.errors.logo}</p>}
 
-          <div className="admin-field">
-            <label htmlFor="logo-width">Storlek: {b.logoWidth} px bred på dator</label>
-            <input
-              id="logo-width"
-              type="range"
-              min={80}
-              max={240}
-              step={4}
-              value={b.logoWidth}
-              onChange={(e) => form.set('logoWidth', Number(e.target.value))}
-              data-testid="input-logo-width"
-            />
-            <p className="admin-field-hint">På mobilen blir den lite mindre av sig själv. Standard är {defaultBranding.logoWidth} px.</p>
-          </div>
+            <div className="brand-block brand-divider">
+              <div className="brand-label-row">
+                <label className="brand-label" htmlFor="logo-width">
+                  Storlek på dator
+                </label>
+                <span className="brand-value" data-testid="text-logo-width">
+                  {b.logoWidth} px
+                </span>
+              </div>
+              <input
+                id="logo-width"
+                className="brand-range"
+                type="range"
+                min={80}
+                max={240}
+                step={4}
+                value={b.logoWidth}
+                onChange={(e) => form.set('logoWidth', Number(e.target.value))}
+                data-testid="input-logo-width"
+              />
+              <div className="brand-range-scale" aria-hidden="true">
+                <span>Liten</span>
+                <span>Stor</span>
+              </div>
+              <p className="admin-field-hint">
+                På mobilen blir den lite mindre av sig själv. Standard är {defaultBranding.logoWidth} px.
+                {b.logoWidth !== defaultBranding.logoWidth && (
+                  <>
+                    {' '}
+                    <button type="button" className="brand-link" onClick={() => form.set('logoWidth', defaultBranding.logoWidth)}>
+                      Återställ
+                    </button>
+                  </>
+                )}
+              </p>
+            </div>
 
-          <fieldset className="admin-field">
-            <legend>Loggan i sidfoten (svart bakgrund)</legend>
-            <label className="admin-check">
-              <input type="radio" name="footer-logo" checked={b.footerLogo === 'white'} onChange={() => form.set('footerLogo', 'white')} /> Gör loggan vit
-            </label>
-            <label className="admin-check">
-              <input type="radio" name="footer-logo" checked={b.footerLogo === 'original'} onChange={() => form.set('footerLogo', 'original')} data-testid="radio-footer-original" /> Visa loggan som den är
-            </label>
-            <p className="admin-field-hint">"Gör loggan vit" fungerar bäst med genomskinlig bakgrund. Har loggan en bakgrund blir den en vit ruta, välj då "som den är".</p>
-          </fieldset>
+            <div className="brand-divider">
+            <fieldset className="brand-block">
+              <legend className="brand-label">Loggan i sidfoten</legend>
+              <div className="brand-choices">
+                <label className={`brand-choice${footerWhite ? ' is-on' : ''}`}>
+                  <input type="radio" name="footer-logo" checked={footerWhite} onChange={() => form.set('footerLogo', 'white')} />
+                  <span className="brand-choice-swatch">
+                    <img src={url(b.logo)} alt="" style={{ filter: 'brightness(0) invert(1)' }} />
+                  </span>
+                  <span className="brand-choice-text">
+                    <strong>Gör loggan vit</strong>
+                    <span>Bäst om loggan har genomskinlig bakgrund.</span>
+                  </span>
+                </label>
+                <label className={`brand-choice${!footerWhite ? ' is-on' : ''}`}>
+                  <input type="radio" name="footer-logo" checked={!footerWhite} onChange={() => form.set('footerLogo', 'original')} data-testid="radio-footer-original" />
+                  <span className="brand-choice-swatch">
+                    <img src={url(b.logo)} alt="" />
+                  </span>
+                  <span className="brand-choice-text">
+                    <strong>Visa som den är</strong>
+                    <span>Välj detta om loggan har en egen bakgrund.</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+            </div>
+          </div>
         </section>
 
         <section className="admin-panel">
@@ -175,35 +221,54 @@ export function BrandingAdminView() {
               <p>En kvadratisk bild, gärna en enkel symbol eller en bokstav. Vi gör om den till rätt storlek (180 × 180 px) åt dig.</p>
             </div>
           </div>
-          <div className="brand-tab" aria-label="Förhandsvisning av webbläsarfliken">
-            <span className="brand-tab-inner">
-              <img src={url(b.favicon)} alt="Favicon" width={16} height={16} data-testid="img-favicon-preview" />
-              <span>SELFIT – träning, kost och hälsa</span>
-              <span aria-hidden="true">✕</span>
-            </span>
-          </div>
-          <div className="brand-icon-large">
-            <img src={url(b.favicon)} alt="" width={64} height={64} />
-            <span className="admin-field-hint">Så ser den ut på mobilens hemskärm.</span>
-          </div>
-          <div className="admin-actions brand-buttons">
-            <label className="admin-btn small">
-              {busy === 'favicon' ? 'Laddar upp …' : 'Ladda upp ny favicon'}
-              <input type="file" accept="image/png,image/webp,image/jpeg" hidden onChange={(e) => void upload('favicon', e.target.files)} data-testid="input-favicon-upload" />
-            </label>
-            <button type="button" className="admin-btn small" onClick={() => setPicker('favicon')}>
-              Välj från mediebiblioteket
-            </button>
-            {b.favicon !== DEFAULT_FAVICON && (
-              <button type="button" className="admin-btn small" onClick={() => form.set('favicon', DEFAULT_FAVICON)}>
-                Använd standardikonen igen
+          <div className="brand-body">
+            <div className="brand-block">
+              <span className="brand-label">Förhandsvisning</span>
+              <div className="brand-stage brand-stage--favicon">
+                <div className="brand-tab" aria-label="Förhandsvisning av webbläsarfliken">
+                  <span className="brand-tab-inner">
+                    <img src={url(b.favicon)} alt="Favicon" width={16} height={16} data-testid="img-favicon-preview" />
+                    <span>SELFIT – träning, kost och hälsa</span>
+                    <span aria-hidden="true">✕</span>
+                  </span>
+                </div>
+                <div className="brand-homescreen">
+                  <div className="brand-app">
+                    <img src={url(b.favicon)} alt="" width={60} height={60} />
+                    <span>SELFIT</span>
+                  </div>
+                  <p>Så ser den ut i webbläsarfliken och på mobilens hemskärm.</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="brand-buttons">
+              <label className="admin-btn primary">
+                {busy === 'favicon' ? 'Laddar upp …' : 'Ladda upp ny favicon'}
+                <input type="file" accept="image/png,image/webp,image/jpeg" hidden onChange={(e) => void upload('favicon', e.target.files)} data-testid="input-favicon-upload" />
+              </label>
+              <button type="button" className="admin-btn" onClick={() => setPicker('favicon')}>
+                Välj från mediebiblioteket
               </button>
+              {b.favicon !== DEFAULT_FAVICON && (
+                <button type="button" className="admin-btn ghost" onClick={() => form.set('favicon', DEFAULT_FAVICON)}>
+                  Använd standardikonen igen
+                </button>
+              )}
+            </div>
+            {notSquare && (
+              <div className="admin-notice">
+                Bilden är inte kvadratisk ({icon!.w} × {icon!.h} px). Den kan se klämd eller liten ut i fliken. Ladda upp den igen, så görs den kvadratisk.
+              </div>
             )}
+            {tooSmall && (
+              <div className="admin-notice">
+                Bilden är liten ({icon!.w} × {icon!.h} px) och kan bli suddig. Använd minst 180 × 180 px.
+              </div>
+            )}
+            {form.errors.favicon && <p className="admin-field-error">{form.errors.favicon}</p>}
+            <p className="admin-field-hint brand-divider">Webbläsare sparar faviconen ett tag. Syns inte den nya direkt: ladda om sidan, eller stäng fliken och öppna igen.</p>
           </div>
-          {notSquare && <p className="admin-field-hint">Bilden är inte kvadratisk ({icon!.w} × {icon!.h} px). Den kan se klämd eller liten ut i fliken. Ladda upp den igen, så görs den kvadratisk.</p>}
-          {tooSmall && <p className="admin-field-hint">Bilden är liten ({icon!.w} × {icon!.h} px) och kan bli suddig. Använd minst 180 × 180 px.</p>}
-          {form.errors.favicon && <p className="admin-field-error">{form.errors.favicon}</p>}
-          <p className="admin-field-hint">Webbläsare sparar faviconen ett tag. Syns inte den nya direkt: ladda om sidan, eller stäng fliken och öppna igen.</p>
         </section>
       </div>
 
