@@ -8,7 +8,7 @@
 export const SHIPPING_METHOD_IDS = ['ombud', 'hem'] as const;
 
 /** Fraktbolag att välja mellan (i Admin → Frakt och när en order skickas). */
-export const CARRIERS = ['PostNord', 'DHL', 'Bring', 'Instabox', 'Budbee', 'Schenker', 'Annat'] as const;
+export const CARRIERS = ['DSV', 'PostNord', 'DHL', 'Bring', 'Instabox', 'Budbee', 'Schenker', 'Annat'] as const;
 export type ShippingMethodId = (typeof SHIPPING_METHOD_IDS)[number];
 
 export interface ShippingMethod {
