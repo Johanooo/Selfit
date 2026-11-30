@@ -170,7 +170,7 @@ const proteinPancakes: Product = {
     'Enligt förpackningen innehåller mixen 30 g protein per 100 g, utan tillsatt socker. Tillsätt bara vatten.',
   ],
   usage: 'Blanda och tillaga pannkakorna enligt anvisningarna på förpackningen.',
-  ingredients: 'Fullständig ingrediensförteckning saknas i exempeldata. Kontrollera förpackningen.',
+  ingredients: 'Fullständig ingrediensförteckning saknas just nu. Kontrollera förpackningen.',
   allergens: [],
   allergenInfoKnown: false,
   nutrition: {
@@ -833,8 +833,9 @@ const withHistory = (list: Product[]): Product[] =>
     // Huvudkategorin följer underkategorin, så att en produkt bara behöver en underkategori.
     category: getSubcategory(META[p.slug]?.subcategory ?? p.subcategory)?.parent ?? p.category,
     variants: p.variants.map((v) => {
-      const { price, history } = demoHistory(v);
-      return { ...v, price, priceHistory: history };
+      // Bara startpriset. Riktig prishistorik kommer från databasen (ingen påhittad historik visas för kunder).
+      const { price } = demoHistory(v);
+      return { ...v, price, priceHistory: [{ from: '2026-10-01', price }] };
     }),
   }));
 

@@ -730,6 +730,14 @@
 .admin-root .redirect-import textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .admin-root .redirect-import p { margin: 0; }
 .admin-root .redirect-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
+/* Returanmälan från kunden */
+.admin-root .return-requests { list-style: none; margin: 0; padding: 0; }
+.admin-root .return-requests li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--c-border); }
+.admin-root .return-requests p { margin: 4px 0 0; }
+.admin-root .return-request-actions { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; justify-content: flex-end; }
+.admin-root .return-photos { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.admin-root .return-photos img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--c-border); }
+.admin-root .return-request p { margin: 4px 0 0; }
 /* Returer */
 .admin-root .return-qty { display: inline-flex; align-items: center; gap: var(--space-2); }
 .admin-root .return-qty .admin-control { width: 80px; }

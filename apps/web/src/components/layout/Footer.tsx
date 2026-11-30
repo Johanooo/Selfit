@@ -92,7 +92,6 @@ export function Footer() {
         </div>
         <div className="footer-bottom">
           <span>© {new Date().getFullYear()} {company.legalName} · Org.nr {company.orgNr}</span>
-          <span>Designprototyp – inga riktiga köp genomförs.</span>
         </div>
       </div>
     </footer>

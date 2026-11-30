@@ -38,7 +38,7 @@ const STATE: Record<State, { label: string; tone: string }> = {
   cancelled: { label: 'Avbruten', tone: 'bad' },
 };
 const PAYMENT: Record<string, string> = { pending: 'Inte betald', captured: 'Betald', refunded: 'Återbetald', cancelled: 'Avbruten', authorized: 'Godkänd', partially_refunded: 'Delvis återbetald', not_required: 'Ingen betalning' };
-const EVENT: Record<string, string> = { created: 'Order lagd', paid: 'Betald', shipped: 'Skickad', cancelled: 'Avbruten', note: 'Anteckning', email: 'Mejl', returned: 'Retur' };
+const EVENT: Record<string, string> = { created: 'Order lagd', paid: 'Betald', shipped: 'Skickad', cancelled: 'Avbruten', note: 'Anteckning', email: 'Mejl', returned: 'Retur', return_requested: 'Returanmälan från kunden', return_request_closed: 'Returanmälan stängd', picked: 'Plockad', unpicked: 'Plockning ångrad' };
 const EMAIL_NAME: Record<string, string> = { order_confirmation: 'orderbekräftelse', order_shipped: 'skickad-mejl', order_cancelled: 'avbruten-mejl', order_returned: 'returmejl' };
 /** "279,50" eller "279.5" kr → öre. Tomt eller fel → null. */
 const toOre = (v: string) => {
@@ -638,6 +638,24 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
                     {e.type === 'cancelled' && e.data?.reason ? ` · ${String(e.data.reason)}` : ''}
                     {e.type === 'returned' ? ` ${String(e.data?.number ?? '')} · ${Number(e.data?.items ?? 0)} ${Number(e.data?.items ?? 0) === 1 ? 'vara' : 'varor'} · ${ore(Number(e.data?.amountOre ?? 0))} tillbaka · ${String(e.data?.reason ?? '')}` : ''}
                     {e.type === 'note' && <p>{String(e.data?.text ?? '')}</p>}
+                    {e.type === 'return_requested' && (
+                      <div className="return-request">
+                        <p>
+                          <strong>{String(e.data?.reason ?? '')}</strong>
+                          {e.data?.comment ? ` · ${String(e.data.comment)}` : ''}
+                        </p>
+                        {Array.isArray(e.data?.photos) && (e.data.photos as string[]).length > 0 && (
+                          <div className="return-photos">
+                            {(e.data.photos as string[]).map((p) => (
+                              <a key={p} href={api(`/admin/return-photos/${p}`)} target="_blank" rel="noopener">
+                                <img src={api(`/admin/return-photos/${p}`)} alt="Bild från kunden" />
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {e.type === 'return_request_closed' && e.data?.note ? ` · ${String(e.data.note)}` : ''}
                     {e.type === 'email' && (
                       <>
                         {e.data?.status === 'sent' ? (
@@ -961,14 +979,32 @@ interface ReturnRow {
   createdAt: string;
 }
 
+interface ReturnRequest {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  name: string;
+  email: string;
+  reason: string;
+  comment: string;
+  photos: string[];
+  createdAt: string;
+}
+
 export function ReturnsListView({ go }: { go: (path: string) => void }) {
   const [rows, setRows] = useState<ReturnRow[] | null>(null);
+  const [requests, setRequests] = useState<ReturnRequest[]>([]);
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
+  const loadRequests = () =>
+    call<ReturnRequest[]>('GET', '/admin/returns/requests')
+      .then(setRequests)
+      .catch(() => undefined);
   useEffect(() => {
     call<ReturnRow[]>('GET', '/admin/returns')
       .then(setRows)
       .catch((e: Error) => setError(e.message));
+    void loadRequests();
   }, []);
   const term = q.trim().toLowerCase();
   const shown = (rows ?? []).filter((r) => !term || `${r.number} ${r.orderNumber} ${r.name} ${r.email} ${r.reason}`.toLowerCase().includes(term));
@@ -986,6 +1022,56 @@ export function ReturnsListView({ go }: { go: (path: string) => void }) {
         }
       />
       {error && <div className="admin-inline-message" role="alert">{error}</div>}
+      {requests.length > 0 && (
+        <section className="admin-panel" data-testid="panel-return-requests">
+          <div className="admin-panel-head">
+            <div>
+              <h2>Anmälda av kunder ({requests.length})</h2>
+              <p>Kunder som har anmält en retur i butiken. När varan kommit tillbaka: öppna ordern och registrera returen. Då försvinner den härifrån.</p>
+            </div>
+          </div>
+          <ul className="return-requests">
+            {requests.map((r) => (
+              <li key={r.id}>
+                <div>
+                  <button type="button" className="pf-link" onClick={() => go(`/admin/order/${r.orderId}`)}>
+                    <strong>{r.orderNumber}</strong>
+                  </button>{' '}
+                  · {r.name || r.email} · <span className="admin-muted">{when(r.createdAt)}</span>
+                  <p>
+                    <strong>{r.reason}</strong>
+                    {r.comment ? ` · ${r.comment}` : ''}
+                  </p>
+                  {r.photos.length > 0 && (
+                    <div className="return-photos">
+                      {r.photos.map((p) => (
+                        <a key={p} href={api(`/admin/return-photos/${p}`)} target="_blank" rel="noopener">
+                          <img src={api(`/admin/return-photos/${p}`)} alt="Bild från kunden" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="return-request-actions">
+                  <button type="button" className="admin-btn small primary" onClick={() => go(`/admin/order/${r.orderId}`)}>
+                    Öppna ordern
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn small"
+                    onClick={async () => {
+                      await call('POST', `/admin/returns/requests/${r.orderId}/close`, { note: 'Löst utan retur' });
+                      await loadRequests();
+                    }}
+                  >
+                    Stäng utan retur
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="admin-panel">
         <div className="orders-toolbar">
           <input className="admin-control" type="search" placeholder="Sök retur, order, kund eller orsak" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Sök returer" data-testid="input-search-returns" />

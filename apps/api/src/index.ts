@@ -31,7 +31,7 @@ import { readSettings, syncShipping } from './routes/settings.ts';
 import { uploadsDir } from './lib/paths-data.ts';
 import { runMigrations } from './db/migrate.ts';
 import * as s from './db/schema.ts';
-import { isEmpty, seed } from './db/seed.ts';
+import { cleanSeedPriceHistory, isEmpty, seed } from './db/seed.ts';
 import { findDir, here } from './lib/paths.ts';
 import { redirectMiddleware } from './lib/redirects.ts';
 
@@ -49,6 +49,9 @@ await syncReferenceData(db);
 await syncTaxonomy(db);
 await syncShipping(db);
 // Momsen ska alltid följa produkttypen (livsmedel, dryck och kosttillskott har lägre moms).
+// Påhittad prishistorik från de första exempeldatan tas bort en gång.
+const priceRows = await cleanSeedPriceHistory(db);
+if (priceRows) console.log(`Påhittad prishistorik borttagen (${priceRows} rader).`);
 const vatFixed = await syncVatClasses(db);
 if (vatFixed) console.log(`Moms rättad på ${vatFixed} varianter.`);
 

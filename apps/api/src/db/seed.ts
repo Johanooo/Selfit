@@ -4,6 +4,7 @@
  */
 import { brands as webBrands, categories as webCategories, collections as webCollections, getSubcategory } from '../../../web/src/data/categories.ts';
 import { products as webProducts, pwoFlavours } from '../../../web/src/data/products.ts';
+import { eq } from 'drizzle-orm';
 import type { Db } from './client.ts';
 import * as s from './schema.ts';
 
@@ -115,8 +116,8 @@ export async function seed(db: Db) {
           depositClassId: v.depositPerUnit > 0 ? 'pant-burk' : null,
           depositUnits: v.depositPerUnit > 0 ? (v.pack ?? 1) : 0,
         });
-        // Prishistorik från exempeldatan, annars ett startpris.
-        const history = v.priceHistory?.length ? v.priceHistory : [{ from: PRICE_FROM, price: v.price }];
+        // Bara ett startpris. (Ingen påhittad prishistorik: "lägsta pris senaste 30 dagarna" måste stämma.)
+        const history = [{ from: PRICE_FROM, price: v.price }];
         await tx.insert(s.prices).values(
           history.map((h, i) => ({
             id: `pr_${v.id}_${i}`,
@@ -161,4 +162,37 @@ export async function seed(db: Db) {
 export async function isEmpty(db: Db) {
   const rows = await db.select({ id: s.productFamilies.id }).from(s.productFamilies).limit(1);
   return rows.length === 0;
+}
+
+/**
+ * Engångsrensning: tidiga databaser fick påhittad prishistorik (och påhittade prissänkningar) från exempeldatan.
+ * Behåller priset som gäller i dag och tar bort resten av raderna som skapades av startdatan (created_by = 'seed').
+ * Priser som ändrats i Admin rörs inte. Körs bara en gång (markeras i site_settings).
+ */
+export async function cleanSeedPriceHistory(db: Db) {
+  const [done] = await db.select().from(s.siteSettings).where(eq(s.siteSettings.key, '_cleanup_seed_prices'));
+  if (done) return 0;
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = await db.select().from(s.prices).where(eq(s.prices.createdBy, 'seed'));
+  const byVariant = new Map<string, typeof rows>();
+  for (const r of rows) byVariant.set(r.variantId, [...(byVariant.get(r.variantId) ?? []), r]);
+  let removed = 0;
+  await db.transaction(async (txRaw) => {
+    const tx = txRaw as unknown as Db;
+    for (const list of byVariant.values()) {
+      if (list.length < 2) continue;
+      const sorted = [...list].sort((a, b) => a.validFrom.localeCompare(b.validFrom));
+      const current = [...sorted].reverse().find((r) => r.validFrom <= today) ?? sorted[0];
+      for (const r of sorted) {
+        if (r.id === current.id) continue;
+        await tx.delete(s.prices).where(eq(s.prices.id, r.id));
+        removed++;
+      }
+      // Dagens pris har gällt sedan starten (inget påhittat "tidigare pris").
+      await tx.update(s.prices).set({ validFrom: sorted[0].validFrom }).where(eq(s.prices.id, current.id));
+    }
+    const now = new Date().toISOString();
+    await tx.insert(s.siteSettings).values({ key: '_cleanup_seed_prices', value: { removed, at: now }, updatedAt: now });
+  });
+  return removed;
 }

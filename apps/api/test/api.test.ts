@@ -113,8 +113,8 @@ describe('prishistorik', () => {
   it('returnerar ett års prisändringar för en variant', async () => {
     const { status, body } = await get('/variants/pwo-plus-blueberry-12/price-history');
     expect(status).toBe(200);
-    expect(body.length).toBeGreaterThan(1);
-    expect(body.at(-1).priceOre).toBe(24900); // pågående rea i exempeldatan
+    expect(body).toHaveLength(1); // bara startpriset, ingen påhittad historik
+    expect(body.at(-1).priceOre).toBe(24900);
   });
 });
 
@@ -1946,5 +1946,91 @@ describe('koppling till DSV (Ongoing)', () => {
     expect(badArticleNumber('PWO_12')).toBe(true);
     expect(badArticleNumber('50%')).toBe(true);
     expect(normalizeBaseUrl('api.ongoingsystems.se/dsv/Service.asmx')).toBe('https://api.ongoingsystems.se/dsv');
+  });
+});
+
+describe('kundservice i butiken: spåra order och anmäla retur', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  const customer = { email: 'Kund@Example.se', phone: '070-4445566', firstName: 'Kim', lastName: 'Kund', address: 'Vägen 9', zip: '70210', city: 'Örebro' };
+  let o: any, id: string;
+  const form = (fields: Record<string, string>, files: File[] = []) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries(fields)) f.append(k, v);
+    for (const file of files) f.append('photos', file);
+    return f;
+  };
+  const postForm = async (f: FormData) => {
+    const res = await app.request('/api/orders/return-request', { method: 'POST', body: f });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+
+  it('spåra order med ordernummer och e-post', async () => {
+    const [v] = (await send('GET', '/admin/orders/manual/variants')).body.filter((x: any) => x.priceOre > 0 && x.available > 2);
+    o = (await send('POST', '/checkout', { lines: [{ variantId: v.variantId, quantity: 1 }], customer, acceptTerms: true })).body;
+    await send('POST', `/orders/${o.number}/pay-test`, { token: o.token });
+    id = (await send('GET', '/admin/orders')).body.find((x: any) => x.number === o.number).id;
+    expect((await send('POST', '/orders/track', { number: o.number, email: 'fel@example.se' })).status).toBe(404);
+    const spaced = o.number.replace(/-/g, ' ').toLowerCase(); // "sf 261130 0001"
+    const t = (await send('POST', '/orders/track', { number: spaced, email: 'KUND@example.se' })).body;
+    expect(t).toMatchObject({ number: o.number, step: 'received', trackingNumber: null });
+    expect(t.lines[0].name).toContain('·');
+    expect(JSON.stringify(t)).not.toMatch(/Vägen 9|070-4445566|totalOre/);
+    // Med länken från orderbekräftelsen behövs ingen e-post.
+    expect((await send('POST', '/orders/track', { number: o.number, token: o.token })).body.number).toBe(o.number);
+  });
+
+  it('returanmälan går inte förrän ordern är skickad', async () => {
+    expect((await postForm(form({ number: o.number, email: customer.email, reason: 'Ångrat köpet (oöppnad vara)' }))).body.error).toMatch(/inte skickad/);
+    await send('POST', `/admin/orders/${id}/ship`, { carrier: 'Budbee', trackingNumber: 'BB777' });
+    const t = (await send('POST', '/orders/track', { number: o.number, email: customer.email })).body;
+    expect(t).toMatchObject({ step: 'shipped', carrier: 'Budbee', trackingNumber: 'BB777', trackingUrl: 'https://tracking.budbee.com/BB777' });
+  });
+
+  it('returanmälan sparas med bilder och syns i Admin tills den hanterats', async () => {
+    expect((await postForm(form({ number: o.number, email: 'fel@example.se', reason: 'Annat' }))).status).toBe(404);
+    expect((await postForm(form({ number: o.number, email: customer.email, reason: 'Annat' }, [new File(['x'], 'a.gif', { type: 'image/gif' })]))).status).toBe(400);
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])], 'burk.jpg', { type: 'image/jpeg' });
+    const r = await postForm(form({ number: o.number, email: customer.email, reason: 'Skadad eller trasig vara', comment: 'Locket var trasigt' }, [photo]));
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, number: o.number, returnAddress: expect.any(Object) });
+    expect((await postForm(form({ number: o.number, email: customer.email, reason: 'Annat' }))).status).toBe(409); // redan anmäld
+    const reqs = (await send('GET', '/admin/returns/requests')).body as any[];
+    const mine = reqs.find((x) => x.orderId === id);
+    expect(mine).toMatchObject({ orderNumber: o.number, reason: 'Skadad eller trasig vara', comment: 'Locket var trasigt' });
+    expect(mine.photos).toHaveLength(1);
+    const img = await app.request(`/api/admin/return-photos/${mine.photos[0]}`);
+    expect(img.status).toBe(200);
+    expect(img.headers.get('content-type')).toBe('image/jpeg');
+    // En registrerad retur stänger anmälan.
+    await send('POST', `/admin/orders/${id}/returns`, { lines: [], amountOre: 100, reason: 'Skadad eller trasig', notify: false });
+    expect(((await send('GET', '/admin/returns/requests')).body as any[]).some((x) => x.orderId === id)).toBe(false);
+    const { permissionsForApi } = await import('../../web/src/data/adminRoles.ts');
+    expect(permissionsForApi('GET', '/api/admin/return-photos/x.jpg')).toEqual(['orders']);
+  });
+});
+
+describe('påhittad prishistorik', () => {
+  it('rensas en gång, dagens pris behålls och ändringar i Admin rörs inte', async () => {
+    const { cleanSeedPriceHistory } = await import('../src/db/seed.ts');
+    const V = 'pwo-plus-strawberry-24';
+    const before = await db.select().from(s.prices).where(eq(s.prices.variantId, V));
+    expect(before.filter((p) => p.createdBy === 'seed')).toHaveLength(1); // nya databaser får bara ett startpris
+    // Som en tidig databas: påhittade rader från startdatan, plus en riktig ändring från Admin.
+    await db.insert(s.prices).values([
+      { id: 'pr_fake_1', variantId: V, amountOre: 99900, validFrom: '2025-12-01', createdBy: 'seed' },
+      { id: 'pr_fake_2', variantId: V, amountOre: 39900, validFrom: '2026-10-15', createdBy: 'seed' },
+      { id: 'pr_admin', variantId: V, amountOre: 45900, validFrom: '2099-01-01', createdBy: 'Johan' },
+    ]);
+    expect(await cleanSeedPriceHistory(db)).toBeGreaterThanOrEqual(2);
+    const after = await db.select().from(s.prices).where(eq(s.prices.variantId, V));
+    const seedRows = after.filter((p) => p.createdBy === 'seed');
+    expect(seedRows).toHaveLength(1);
+    expect(seedRows[0]).toMatchObject({ amountOre: 39900, validFrom: '2025-12-01' }); // dagens pris, utan påhittat "tidigare pris"
+    expect(after.find((p) => p.id === 'pr_admin')).toBeTruthy();
+    expect(await cleanSeedPriceHistory(db)).toBe(0); // bara en gång
+    await db.delete(s.prices).where(eq(s.prices.id, 'pr_admin'));
   });
 });

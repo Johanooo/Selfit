@@ -1,10 +1,10 @@
 import { useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { Link } from 'wouter';
+import { Link, useSearch } from 'wouter';
 import { CheckCircle2, ImagePlus, X } from 'lucide-react';
 import { Breadcrumbs } from '@/components/Breadcrumbs';
 import { TextField, swedishMessage } from '@/components/Field';
 import { usePageMeta } from '@/hooks/use-page-meta';
-import { ORDER_PATTERN } from '@/lib/order';
+import { ORDER_EXAMPLE, ORDER_PATTERN } from '@/lib/order';
 import { useSettings } from '@/state/settings';
 
 const REASONS = ['Ångrat köpet (oöppnad vara)', 'Fel vara levererad', 'Skadad eller trasig vara', 'Fel på varan (smak, konsistens m.m.)', 'Annat'];
@@ -15,7 +15,10 @@ const MAX_FILES = 4;
 export default function ReturnPage() {
   const { policies } = useSettings();
   usePageMeta('Anmäl retur', `Returnera en vara från SELFIT. ${policies.openPurchaseDays} dagars öppet köp på oöppnade varor.`);
-  const [done, setDone] = useState<string | null>(null);
+  const initialOrder = new URLSearchParams(useSearch()).get('order') ?? '';
+  const [done, setDone] = useState<{ number: string; returnAddress: { name: string; address: string }; email: string } | null>(null);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
   const [reasonError, setReasonError] = useState('');
   const [reason, setReason] = useState('');
   const [files, setFiles] = useState<string[]>([]);
@@ -53,15 +56,33 @@ export default function ReturnPage() {
   };
   const defect = DEFECT.has(reason);
 
-  const submit = (e: FormEvent<HTMLFormElement>) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
     if (!form.checkValidity()) {
       form.reportValidity();
       return;
     }
-    // Demo only – nothing is transmitted.
-    setDone(String(new FormData(form).get('returnOrder') ?? '').toUpperCase());
+    const data = new FormData(form);
+    const body = new FormData();
+    body.append('number', String(data.get('returnOrder') ?? ''));
+    body.append('email', String(data.get('returnEmail') ?? ''));
+    body.append('reason', String(data.get('reason') ?? ''));
+    body.append('comment', String(data.get('comment') ?? ''));
+    for (const f of Array.from(photoInput.current?.files ?? [])) body.append('photos', f);
+    setSending(true);
+    setSendError('');
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL.replace(/\/$/, '')}/api/orders/return-request`, { method: 'POST', body });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((json as { error?: string }).error ?? 'Något gick fel. Försök igen.');
+      setDone(json as NonNullable<typeof done>);
+      window.scrollTo(0, 0);
+    } catch (err) {
+      setSendError((err as Error).message);
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -73,8 +94,8 @@ export default function ReturnPage() {
             <p className="eyebrow">Retur</p>
             <h1 className="h1">Returnera en vara</h1>
             <p className="lead">
-              Du har 14 dagars ångerrätt och {policies.openPurchaseDays} dagars öppet köp på oöppnade varor. Anmäl returen här så får du en
-              returetikett.
+              Du har 14 dagars ångerrätt och {policies.openPurchaseDays} dagars öppet köp på oöppnade varor. Anmäl returen här så får du veta
+              hur du skickar tillbaka varan.
             </p>
           </div>
 
@@ -83,13 +104,26 @@ export default function ReturnPage() {
               <p className="notice notice--success">
                 <CheckCircle2 size={18} aria-hidden="true" />
                 <span>
-                  <strong>Returanmälan för {done} är registrerad (demo).</strong> I den skarpa butiken skickas en
-                  returetikett till din e-post. Ingenting har skickats i denna demo.
+                  <strong>Tack! Vi har tagit emot returanmälan för order {done.number}.</strong> Vi tittar på den och hör av oss om vi behöver veta
+                  mer.
                 </span>
               </p>
-              <button type="button" className="btn btn--secondary" onClick={() => setDone(null)}>
-                Anmäl en till retur
-              </button>
+              {done.returnAddress.address && (
+                <div className="stack-2">
+                  <strong>Skicka paketet till</strong>
+                  <p>
+                    {done.returnAddress.name}
+                    <br />
+                    {done.returnAddress.address}
+                  </p>
+                  <p className="small muted">Skriv ordernumret {done.number} på en lapp i paketet. Spara kvittot och kollinumret från ombudet.</p>
+                </div>
+              )}
+              {done.email && (
+                <p className="small">
+                  Frågor? Mejla <a href={`mailto:${done.email}`} className="text-link">{done.email}</a>.
+                </p>
+              )}
             </div>
           ) : (
             <form className="card stack-4" onSubmit={submit} aria-label="Returformulär" data-testid="form-return">
@@ -98,11 +132,12 @@ export default function ReturnPage() {
                 label="Ordernummer"
                 required
                 pattern={ORDER_PATTERN}
-                placeholder="SF123456"
+                placeholder={ORDER_EXAMPLE}
+                defaultValue={initialOrder}
                 autoComplete="off"
                 messages={{
                   valueMissing: 'Fyll i ordernumret.',
-                  patternMismatch: 'Ordernumret börjar med SF följt av sex siffror.',
+                  patternMismatch: `Ordernumret ser ut så här: ${ORDER_EXAMPLE}. Det står i orderbekräftelsen.`,
                 }}
               />
               <TextField
@@ -169,7 +204,7 @@ export default function ReturnPage() {
                     id="photos"
                     name="photos"
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     multiple
                     className="upload-input"
                     aria-describedby={fileError ? 'photos-hint photos-error' : 'photos-hint'}
@@ -212,10 +247,14 @@ export default function ReturnPage() {
                   </div>
                 )}
               </div>
-              <button type="submit" className="btn btn--primary" data-testid="button-submit-return">
-                Skicka returanmälan (demo)
+              <button type="submit" className="btn btn--primary" disabled={sending} data-testid="button-submit-return">
+                {sending ? 'Skickar …' : 'Skicka returanmälan'}
               </button>
-              <p className="small muted">Demo: inga uppgifter skickas eller sparas.</p>
+              {sendError && (
+                <p className="field-error" role="alert" data-testid="text-return-error">
+                  {sendError}
+                </p>
+              )}
             </form>
           )}
         </div>
@@ -231,7 +270,7 @@ export default function ReturnPage() {
               <span>Packa varorna väl, gärna i originalkartongen.</span>
             </li>
             <li>
-              <span>Fäst returetiketten och lämna paketet hos närmaste ombud.</span>
+              <span>Skicka paketet till adressen du får när du anmält returen, och lämna det hos närmaste ombud.</span>
             </li>
             <li>
               <span>Vi kontrollerar varan. Pengarna, inklusive pant, återbetalas inom 5 vardagar efter att vi tagit emot och godkänt returen.</span>

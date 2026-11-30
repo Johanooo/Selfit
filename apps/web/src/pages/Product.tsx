@@ -604,7 +604,7 @@ function ProductView({ product }: { product: Product }) {
                   {product.allergens.length
                     ? 'Allergener är markerade med fetstil och understrykning.'
                     : product.allergenInfoKnown === false
-                      ? 'Allergeninformation saknas i exempeldata. Kontrollera alltid förpackningen.'
+                      ? 'Allergeninformation saknas just nu. Kontrollera alltid förpackningen.'
                       : 'Innehåller inga av de 14 vanligaste allergenerna.'}
                 </p>
                 {product.nutrition && ptype?.fields.nutrition !== false && (

@@ -121,6 +121,7 @@ export function permissionsForApi(method: string, path: string): Permission[] | 
   if (is('/admin/order-alerts')) return read ? ['orders', 'settings'] : ['settings'];
   // Notisen om nya ordrar behövs även i lagret.
   if (is('/admin/orders/pulse')) return ['orders', 'stock'];
+  if (is('/admin/return-photos')) return ['orders'];
   if (is('/admin/orders') || is('/admin/customers') || is('/admin/returns')) return ['orders'];
   if (is('/admin/stock-pick')) return ['stock', 'orders'];
   if (is('/admin/stock') || is('/admin/stock-receipts') || is('/admin/stock-batches') || is('/admin/warehouses')) return ['stock'];
