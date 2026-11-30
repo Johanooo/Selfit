@@ -51,7 +51,6 @@ export const DEMO_ROUTES: { prefix: string; note: string }[] = [
   { prefix: '/admin/flyttar', note: 'Lagerflyttar kommer med lagret (DSV).' },
   { prefix: '/admin/plock-pack', note: 'Plock och pack kommer med lagret.' },
   { prefix: '/admin/eget-lager', note: 'Plock och pack kommer med lagret.' },
-  { prefix: '/admin/omdirigeringar', note: 'Omdirigeringarna sparas inte och används inte av butiken än.' },
 ];
 
 export const demoNoteFor = (route: string) => (DEMO_ROUTES.find((d) => route === d.prefix || route.startsWith(`${d.prefix}/`))?.note);

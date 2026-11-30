@@ -416,6 +416,23 @@ export const returns = sqliteTable(
   (t) => [index('returns_order_idx').on(t.orderId)],
 );
 
+/**
+ * Omdirigeringar: gamla adresser (t.ex. från Shopify) skickas vidare till den nya sidan med 301 ("flyttad för alltid").
+ * from_path sparas normaliserad: små bokstäver, utan / på slutet och utan ?frågor.
+ */
+export const redirects = sqliteTable('redirects', {
+  id: id(),
+  fromPath: text('from_path').notNull().unique(),
+  /** Ny adress i butiken (/produkt/pwo-plus) eller en hel adress (https://…). */
+  toPath: text('to_path').notNull(),
+  /** manual = skapad i Admin, import = från CSV-fil, auto = skapad när en produkt bytte adress. */
+  source: text('source', { enum: ['manual', 'import', 'auto'] }).notNull().default('manual'),
+  hits: integer('hits').notNull().default(0),
+  lastHitAt: text('last_hit_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 // ---------- Butiksinställningar ----------
 
 /**

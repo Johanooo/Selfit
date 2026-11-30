@@ -18,6 +18,7 @@ import { availableStock, currentCosts, currentPrices, today } from '../lib/prici
 import type { ProductDisplay } from '../lib/storefront.ts';
 import { saveUpload } from './media.ts';
 import { moveToTrash, type TrashTable } from '../lib/trash.ts';
+import { productSlugChanged } from '../lib/redirects.ts';
 
 /**
  * Momsen följer alltid produkttypen. Typen anger om den har livsmedelsmoms (satsen och datumen
@@ -283,6 +284,8 @@ async function writeProduct(db: Db, input: ProductInput, existingId?: string) {
   };
   if (prev) await db.update(s.productFamilies).set(values).where(eq(s.productFamilies.id, id));
   else await db.insert(s.productFamilies).values({ id, ...values, status: 'draft', popularity: 0 });
+  // Ny adress för produkten: gamla länkar skickas vidare till den nya.
+  if (prev && prev.slug !== slug) await productSlugChanged(db, prev.slug, slug);
 
   // Kategori
   await db.delete(s.productCategories).where(eq(s.productCategories.familyId, id));

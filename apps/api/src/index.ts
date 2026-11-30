@@ -33,6 +33,7 @@ import { runMigrations } from './db/migrate.ts';
 import * as s from './db/schema.ts';
 import { isEmpty, seed } from './db/seed.ts';
 import { findDir, here } from './lib/paths.ts';
+import { redirectMiddleware } from './lib/redirects.ts';
 
 const db = createDb();
 await runMigrations(db);
@@ -61,6 +62,9 @@ if (password) {
   // Egen inloggningssida (fungerar i alla webbläsare). Basic Auth fungerar också.
   root.use('*', siteLock(process.env.SITE_USER ?? 'selfit', password));
 }
+
+// Gamla adresser (t.ex. från Shopify) skickas vidare till nya med 301.
+root.use('*', redirectMiddleware(db));
 
 root.route('/', createApp(db));
 

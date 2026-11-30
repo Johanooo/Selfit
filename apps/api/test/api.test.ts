@@ -1601,3 +1601,83 @@ describe('returer', () => {
     expect(p.html).toContain('Varor som kom tillbaka');
   });
 });
+
+describe('omdirigeringar', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  let site: Hono;
+  const visit = async (path: string) => {
+    const res = await site.request(path);
+    return { status: res.status, location: res.headers.get('location') };
+  };
+  beforeAll(async () => {
+    const { redirectMiddleware } = await import('../src/lib/redirects.ts');
+    site = new Hono();
+    site.use('*', redirectMiddleware(db));
+    site.get('*', (c) => c.text('sidan'));
+  });
+
+  it('sparar gamla adressen förenklad och nekar fel', async () => {
+    const r = await send('POST', '/admin/redirects', { from: 'https://gammal-butik.se/Products/Gammal-PWO/?x=1', to: '/produkt/pwo-plus' });
+    expect(r.body).toMatchObject({ from: '/products/gammal-pwo', to: '/produkt/pwo-plus', created: true });
+    expect((await send('POST', '/admin/redirects', { from: '/products/gammal-pwo', to: '/produkt/annan' })).status).toBe(409);
+    expect((await send('POST', '/admin/redirects', { from: '/admin/x', to: '/' })).status).toBe(400);
+    expect((await send('POST', '/admin/redirects', { from: '/samma', to: '/Samma/' })).status).toBe(400);
+    expect((await send('POST', '/admin/redirects', { from: '', to: '/x' })).status).toBe(400);
+  });
+
+  it('skickar besökaren vidare med 301, behåller ?frågor och räknar besöken', async () => {
+    expect(await visit('/Products/Gammal-PWO/?utm_source=nyhetsbrev')).toEqual({ status: 301, location: '/produkt/pwo-plus?utm_source=nyhetsbrev' });
+    await new Promise((r) => setTimeout(r, 50));
+    const row = (await send('GET', '/admin/redirects')).body.find((x: any) => x.fromPath === '/products/gammal-pwo');
+    expect(row).toMatchObject({ hits: 1, source: 'manual' });
+    expect(row.lastHitAt).toBeTruthy();
+    expect(await visit('/api/health')).toEqual({ status: 200, location: null });
+    expect(await visit('/finns-inte-alls')).toEqual({ status: 200, location: null });
+  });
+
+  it('Shopify-adresser översätts själv om sidan finns', async () => {
+    const [p] = await db.select().from(s.productFamilies).limit(1);
+    const [cat] = await db.select().from(s.categories).limit(1);
+    expect((await visit(`/products/${p.slug}`)).location).toBe(`/produkt/${p.slug}`);
+    expect((await visit(`/collections/allt/products/${p.slug}`)).location).toBe(`/produkt/${p.slug}`);
+    expect((await visit(`/collections/${cat.slug}`)).location).toBe(`/kategori/${cat.slug}`);
+    expect((await visit('/search?q=pwo')).location).toBe('/sok?q=pwo');
+    expect((await visit('/cart')).location).toBe('/varukorg');
+    expect((await visit('/products/finns-inte-xyz')).status).toBe(200);
+  });
+
+  it('följer kedjor, kan ändras, testas och tas bort', async () => {
+    const a = (await send('POST', '/admin/redirects', { from: '/gammal', to: '/products/gammal-pwo' })).body;
+    expect((await visit('/gammal')).location).toBe('/produkt/pwo-plus'); // a → b → c blir a → c
+    expect((await send('GET', '/admin/redirects/test?path=/GAMMAL/')).body).toEqual({ path: '/gammal', to: '/produkt/pwo-plus', rule: 'own' });
+    expect((await send('PUT', `/admin/redirects/${a.id}`, { from: '/gammal', to: 'https://example.se/ny' })).status).toBe(200);
+    expect((await visit('/gammal')).location).toBe('https://example.se/ny');
+    expect((await send('DELETE', `/admin/redirects/${a.id}`)).status).toBe(200);
+    expect((await visit('/gammal')).status).toBe(200);
+  });
+
+  it('importerar Shopifys CSV och uppdaterar samma gamla adress', async () => {
+    const csv = 'Redirect from,Redirect to\n/pages/om-oss,/support/om-oss\n"/blogs/news/nyhet",/\n,/tom\n/pages/om-oss,/support/om-selfit\n';
+    const r = (await send('POST', '/admin/redirects/import', { csv })).body;
+    expect(r).toMatchObject({ rows: 4, created: 2, updated: 1, errorCount: 1 });
+    expect(r.errors[0]).toMatchObject({ row: 3 });
+    expect((await visit('/pages/om-oss')).location).toBe('/support/om-selfit');
+  });
+
+  it('ny produktadress skapar omdirigering och pekar om gamla', async () => {
+    const { productSlugChanged } = await import('../src/lib/redirects.ts');
+    await send('POST', '/admin/redirects', { from: '/products/x-gammal', to: '/produkt/x-ett' });
+    await productSlugChanged(db, 'x-ett', 'x-tva');
+    expect((await visit('/produkt/x-ett')).location).toBe('/produkt/x-tva');
+    const list = (await send('GET', '/admin/redirects')).body;
+    expect(list.find((x: any) => x.fromPath === '/produkt/x-ett')).toMatchObject({ source: 'auto', toPath: '/produkt/x-tva' });
+    expect(list.find((x: any) => x.fromPath === '/products/x-gammal').toPath).toBe('/produkt/x-tva');
+    // Tillbaka till det gamla namnet: ingen loop.
+    await productSlugChanged(db, 'x-tva', 'x-ett');
+    expect((await visit('/produkt/x-ett')).status).toBe(200);
+    expect((await visit('/produkt/x-tva')).location).toBe('/produkt/x-ett');
+  });
+});

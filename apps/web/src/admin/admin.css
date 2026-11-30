@@ -622,6 +622,17 @@
 .admin-root .stock-receipt-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
 .admin-root .stock-receipt-lines td:first-child { width: 45%; }
 .admin-root .stock-receipt-lines .batch-input { max-width: 170px; }
+/* Omdirigeringar */
+.admin-root .redirect-form { display: grid; gap: var(--space-3); }
+.admin-root .redirect-form .admin-actions { margin: 0; }
+.admin-root .redirect-result { margin: 0; padding: var(--space-2) var(--space-3); border-radius: 8px; background: var(--c-surface); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.admin-root .redirect-result.good { background: var(--c-success-soft); }
+.admin-root .redirect-import { display: grid; gap: var(--space-3); justify-items: start; }
+.admin-root .redirect-import details { display: grid; gap: var(--space-2); width: 100%; }
+.admin-root .redirect-import details[open] { display: grid; }
+.admin-root .redirect-import textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.admin-root .redirect-import p { margin: 0; }
+.admin-root .redirect-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
 /* Returer */
 .admin-root .return-qty { display: inline-flex; align-items: center; gap: var(--space-2); }
 .admin-root .return-qty .admin-control { width: 80px; }
