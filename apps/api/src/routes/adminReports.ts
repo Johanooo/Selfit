@@ -10,6 +10,7 @@ import { Hono } from 'hono';
 import type { Db } from '../db/client.ts';
 import * as s from '../db/schema.ts';
 import { variantNames } from './adminStock.ts';
+import { expiredByLevel } from '../lib/batches.ts';
 
 const swedishDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit' });
 /** ISO-tid → datum i svensk tid, t.ex. "2026-11-29". */
@@ -51,7 +52,7 @@ export function adminReportRoutes(db: Db) {
 
     // Inköpspris som gällde den dagen ordern betalades.
     const variantIds = [...new Set(lines.map((l) => l.variantId))];
-    const levels = await db.select().from(s.stockLevels);
+    const [levels, expired] = await Promise.all([db.select().from(s.stockLevels), expiredByLevel(db)]);
     const allIds = [...new Set([...variantIds, ...levels.map((l) => l.variantId)])];
     const costRows = allIds.length ? await db.select().from(s.purchaseCosts).where(inArray(s.purchaseCosts.variantId, allIds)) : [];
     const costsOf = new Map<string, { validFrom: string; amountOre: number; createdAt: string }[]>();
@@ -143,7 +144,7 @@ export function adminReportRoutes(db: Db) {
       return { id: w.id, name: w.name, units: own.reduce((a, l) => a + l.onHand, 0), value: kr(value), missingCost: missing };
     });
     const low = levels
-      .map((l) => ({ l, available: Math.max(0, l.onHand - l.reserved - l.blocked) }))
+      .map((l) => ({ l, available: Math.max(0, l.onHand - l.reserved - l.blocked - (expired.get(`${l.variantId}|${l.warehouseId}`) ?? 0)) }))
       .filter(({ l, available }) => l.reorderPoint !== null && available <= l.reorderPoint)
       .map(({ l, available }) => {
         const n = names.get(l.variantId);

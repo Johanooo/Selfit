@@ -620,7 +620,17 @@
 .admin-root .stock-stat { padding: var(--space-3) var(--space-4); display: grid; gap: 4px; }
 .admin-root .stock-stat strong { font-size: 26px; line-height: 1.1; }
 .admin-root .stock-receipt-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
-.admin-root .stock-receipt-lines td:first-child { width: 65%; }
+.admin-root .stock-receipt-lines td:first-child { width: 45%; }
+.admin-root .stock-receipt-lines .batch-input { max-width: 170px; }
+/* Partier och bäst före */
+.admin-root .batch-alert { color: var(--c-danger); background: var(--c-danger-soft); border-left-color: var(--c-danger); }
+.admin-root .batch-alert strong, .admin-root .batch-alert em { color: inherit; }
+.admin-root tr.batch-expired td { background: var(--c-danger-soft); }
+.admin-root .batch-actions { white-space: nowrap; text-align: right; }
+.admin-root .batch-actions > * + * { margin-left: var(--space-2); }
+.admin-root .batch-input { max-width: 160px; }
+.admin-root .batch-assign { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; }
+.admin-root .batch-assign .admin-actions { margin: 0; }
 .admin-root .stock-count-input { width: 100px; }
 .admin-root .stock-count-comment { flex: 1; max-width: 420px; }
 /* Sök vara (inleverans): lista med träffar under fältet. */

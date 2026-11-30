@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { PageHeading, rowLink } from './adminUi';
+import { BATCH_STATE_LABEL, SHORT_DATED_DAYS, type BatchState } from '../data/batches';
 
 /**
  * Admin → Lager: Saldo, Inleveranser och Inventering (på riktigt för Eget lager).
@@ -171,6 +172,7 @@ interface StockDetail {
   levels: { warehouseId: string; warehouse: string; onHand: number; reserved: number; blocked: number; available: number; reorderPoint: number | null }[];
   ledger: { id: string; eventType: string; change: number; balanceAfter: number; reason: string | null; comment: string | null; actor: string; createdAt: string; warehouse: string; warehouseId: string; referenceId: string | null; orderNumber: string | null }[];
   reasons: Record<string, string>;
+  batches: { id: string; code: string; bestBefore: string | null; quantity: number; warehouseId: string; state: BatchState; daysLeft: number | null }[];
 }
 
 export function StockDetailView({ id, go, onTitleChange }: { id: string; go: (path: string) => void; onTitleChange?: (t: string) => void }) {
@@ -337,6 +339,57 @@ export function StockDetailView({ id, go, onTitleChange }: { id: string; go: (pa
           </form>
         </section>
       </div>
+
+      {(() => {
+        const bs = d.batches.filter((b) => b.warehouseId === wh);
+        const inBatches = bs.reduce((n, b) => n + b.quantity, 0);
+        return (
+          <section className="admin-panel" data-testid="panel-variant-batches">
+            <div className="admin-panel-head">
+              <div>
+                <h2>Partier</h2>
+                <p>Det som går ut först skickas först.{lvl.onHand - inBatches > 0 ? ` ${lvl.onHand - inBatches} st i lager saknar parti.` : ''}</p>
+              </div>
+              <button type="button" className="admin-btn small" onClick={() => go('/admin/partier')}>
+                Alla partier
+              </button>
+            </div>
+            {bs.length === 0 ? (
+              <div className="admin-panel-body admin-muted">Inga partier för den här varan. Fyll i parti och bäst före vid nästa inleverans.</div>
+            ) : (
+              <div className="admin-table-wrap">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Parti</th>
+                      <th scope="col">Bäst före</th>
+                      <th scope="col">Antal kvar</th>
+                      <th scope="col">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bs.map((b) => (
+                      <tr key={b.id} className={b.state === 'expired' ? 'batch-expired' : undefined}>
+                        <td>
+                          <strong>{b.code}</strong>
+                        </td>
+                        <td>
+                          {b.bestBefore ?? '–'}
+                          <div className={b.state === 'expired' ? 'stock-zero' : 'admin-muted'}>{daysText(b.daysLeft)}</div>
+                        </td>
+                        <td>{b.quantity}</td>
+                        <td>
+                          <span className={`admin-status ${STATE_TONE[b.state]}`}>{BATCH_STATE_LABEL[b.state]}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       <section className="admin-panel">
         <div className="admin-panel-head">
@@ -534,7 +587,7 @@ interface Receipt {
   actor: string;
   reason: string;
   total: number;
-  lines: { variantId: string; name: string; quantity: number }[];
+  lines: { variantId: string; name: string; quantity: number; batch: string | null }[];
 }
 
 export function ReceiptsView({ go }: { go: (path: string) => void }) {
@@ -543,7 +596,8 @@ export function ReceiptsView({ go }: { go: (path: string) => void }) {
   const [list, setList] = useState<Receipt[] | null>(null);
   const [supplier, setSupplier] = useState('');
   const [reference, setReference] = useState('');
-  const [lines, setLines] = useState<{ variantId: string; quantity: string }[]>([{ variantId: '', quantity: '' }]);
+  const emptyLine = { variantId: '', quantity: '', batch: '', bestBefore: '' };
+  const [lines, setLines] = useState<{ variantId: string; quantity: string; batch: string; bestBefore: string }[]>([emptyLine]);
   const qtyRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
@@ -564,9 +618,9 @@ export function ReceiptsView({ go }: { go: (path: string) => void }) {
     setError('');
     setMsg('');
     try {
-      const r = await call<{ total: number }>('POST', '/admin/stock/receipts', { warehouseId: data?.warehouse ?? 'wh_own', supplier, reference, lines: filled.map((l) => ({ variantId: l.variantId, quantity: Number(l.quantity) })) });
+      const r = await call<{ total: number }>('POST', '/admin/stock/receipts', { warehouseId: data?.warehouse ?? 'wh_own', supplier, reference, lines: filled.map((l) => ({ variantId: l.variantId, quantity: Number(l.quantity), batch: l.batch.trim(), bestBefore: l.bestBefore })) });
       setMsg(`Inleveransen är registrerad: ${r.total} st har lagts till i saldot.`);
-      setLines([{ variantId: '', quantity: '' }]);
+      setLines([emptyLine]);
       setSupplier('');
       setReference('');
       await loadList();
@@ -577,7 +631,7 @@ export function ReceiptsView({ go }: { go: (path: string) => void }) {
 
   return (
     <>
-      <PageHeading kicker="Lager" title="Inleveranser" description="När en leverans kommer från tillverkaren: fyll i vad som kom, så ökar saldot. Allt sparas i lagerhistoriken." />
+      <PageHeading kicker="Lager" title="Inleveranser" description="När en leverans kommer från tillverkaren: fyll i vad som kom, så ökar saldot. Skriv gärna partinummer och bäst före (står på burken eller kartongen), så säljs det som går ut först först. Allt sparas i lagerhistoriken." />
       {error && <div className="admin-inline-message" role="alert">{error}</div>}
       {msg && <div className="admin-inline-message" role="status" data-testid="status-receipt">{msg}</div>}
       {data && (
@@ -604,6 +658,8 @@ export function ReceiptsView({ go }: { go: (path: string) => void }) {
                 <tr>
                   <th scope="col">Vara</th>
                   <th scope="col">Antal som kom</th>
+                  <th scope="col">Parti (valfri)</th>
+                  <th scope="col">Bäst före (valfri)</th>
                   <th scope="col">
                     <span className="sr-only">Ta bort</span>
                   </th>
@@ -618,7 +674,7 @@ export function ReceiptsView({ go }: { go: (path: string) => void }) {
                           options={options}
                           value={l.variantId}
                           index={i}
-                          exclude={lines.filter((_, j) => j !== i).map((x) => x.variantId)}
+                          exclude={[]}
                           onPick={(variantId) => {
                             setLine(i, { variantId });
                             // Hoppa till antalet direkt efter att varan valts.
@@ -640,13 +696,19 @@ export function ReceiptsView({ go }: { go: (path: string) => void }) {
                             // Enter i antalet: ny rad och tillbaka till sökfältet (snabbt med streckkodsläsare).
                             if (e.key === 'Enter' && i === lines.length - 1 && l.variantId && Number(l.quantity) > 0) {
                               e.preventDefault();
-                              setLines([...lines, { variantId: '', quantity: '' }]);
+                              setLines([...lines, emptyLine]);
                               window.setTimeout(() => document.querySelector<HTMLInputElement>(`[data-testid="input-receipt-search-${i + 1}"]`)?.focus(), 0);
                             }
                           }}
                           aria-label={`Antal ${i + 1}`}
                           data-testid={`input-receipt-qty-${i}`}
                         />
+                      </td>
+                      <td>
+                        <input className="admin-control batch-input" value={l.batch} onChange={(e) => setLine(i, { batch: e.target.value })} placeholder="T.ex. L2611" maxLength={40} aria-label={`Parti ${i + 1}`} data-testid={`input-receipt-batch-${i}`} />
+                      </td>
+                      <td>
+                        <input className="admin-control batch-input" type="date" value={l.bestBefore} onChange={(e) => setLine(i, { bestBefore: e.target.value })} aria-label={`Bäst före ${i + 1}`} data-testid={`input-receipt-date-${i}`} />
                       </td>
                       <td>
                         {lines.length > 1 && (
@@ -661,7 +723,7 @@ export function ReceiptsView({ go }: { go: (path: string) => void }) {
               </tbody>
             </table>
             <div className="admin-actions">
-              <button type="button" className="admin-btn" onClick={() => setLines([...lines, { variantId: '', quantity: '' }])} data-testid="button-receipt-add-line">
+              <button type="button" className="admin-btn" onClick={() => setLines([...lines, emptyLine])} data-testid="button-receipt-add-line">
                 + Lägg till vara
               </button>
               <button type="submit" className="admin-btn primary" disabled={!filled.length} data-testid="button-save-receipt">
@@ -708,11 +770,14 @@ export function ReceiptsView({ go }: { go: (path: string) => void }) {
                     <td>{r.reason}</td>
                     <td>
                       {r.lines.map((l) => (
-                        <div key={l.variantId}>
+                        <div key={`${l.variantId}-${l.batch ?? ''}`}>
                           <button type="button" className="pf-link" onClick={() => go(`/admin/saldo/${l.variantId}`)}>
                             {l.name}
                           </button>{' '}
-                          <span className="admin-muted">+{l.quantity}</span>
+                          <span className="admin-muted">
+                            +{l.quantity}
+                            {l.batch ? ` · ${l.batch}` : ''}
+                          </span>
                         </div>
                       ))}
                     </td>
@@ -828,6 +893,338 @@ export function CountView({ go }: { go: (path: string) => void }) {
             </div>
           </div>
         </form>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Partier och bäst före
+
+interface BatchRow {
+  id: string;
+  variantId: string;
+  sku: string;
+  product: string;
+  label: string;
+  code: string;
+  bestBefore: string | null;
+  quantity: number;
+  receivedAt: string | null;
+  state: BatchState;
+  daysLeft: number | null;
+}
+interface BatchList {
+  warehouse: string;
+  today: string;
+  batches: BatchRow[];
+  untracked: { variantId: string; sku: string; product: string; label: string; quantity: number }[];
+}
+
+const STATE_TONE: Record<BatchState, string> = { ok: 'good', short: 'warn', expired: 'bad', empty: '', discarded: '' };
+const FILTERS = [
+  { id: 'alla', label: 'Med burkar kvar' },
+  { id: 'snart', label: 'Går snart ut' },
+  { id: 'utgangna', label: 'Utgångna' },
+  { id: 'historik', label: 'Slut och kasserade' },
+] as const;
+type Filter = (typeof FILTERS)[number]['id'];
+
+/** "om 30 dagar", "i dag", "gick ut för 2 dagar sedan". */
+function daysText(d: number | null) {
+  if (d === null) return 'Inget datum';
+  if (d === 0) return 'Går ut i dag';
+  if (d > 0) return `Om ${d} ${d === 1 ? 'dag' : 'dagar'}`;
+  return `Gick ut för ${-d} ${d === -1 ? 'dag' : 'dagar'} sedan`;
+}
+
+export function BatchesView({ go }: { go: (path: string) => void }) {
+  const [wh, setWh] = useState<string>();
+  const { data: stock } = useStock(wh);
+  const [list, setList] = useState<BatchList | null>(null);
+  const [filter, setFilter] = useState<Filter>(() => {
+    const s = new URLSearchParams(window.location.search).get('status');
+    return s === 'snart' || s === 'utgangna' ? s : 'alla';
+  });
+  const [q, setQ] = useState('');
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+  const [edit, setEdit] = useState<{ id: string; code: string; bestBefore: string } | null>(null);
+  const [discard, setDiscard] = useState<string | null>(null);
+  const [assign, setAssign] = useState<{ variantId: string; code: string; bestBefore: string; quantity: string } | null>(null);
+
+  const warehouse = stock?.warehouse ?? wh ?? 'wh_own';
+  const load = () =>
+    call<BatchList>('GET', `/admin/stock-batches?warehouse=${warehouse}&alla=1`)
+      .then(setList)
+      .catch((e: Error) => setError(e.message));
+  useEffect(() => {
+    if (stock) void load();
+  }, [warehouse, stock?.warehouse]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setError('');
+    setMsg('');
+    try {
+      await fn();
+      setMsg(ok);
+      await load();
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    }
+  };
+
+  const all = list?.batches ?? [];
+  const live = all.filter((b) => b.state !== 'empty' && b.state !== 'discarded');
+  const counts = { alla: live.length, snart: live.filter((b) => b.state === 'short').length, utgangna: live.filter((b) => b.state === 'expired').length, historik: all.length - live.length };
+  const term = q.trim().toLowerCase();
+  const shown = (filter === 'historik' ? all.filter((b) => !live.includes(b)) : filter === 'snart' ? live.filter((b) => b.state === 'short') : filter === 'utgangna' ? live.filter((b) => b.state === 'expired') : live).filter(
+    (b) => !term || matchesSearch({ ...b, ean: '' }, term) || b.code.toLowerCase().includes(term),
+  );
+  const untracked = list?.untracked ?? [];
+  const untrackedTotal = untracked.reduce((n, u) => n + u.quantity, 0);
+
+  return (
+    <>
+      <PageHeading
+        kicker="Lager"
+        title="Partier och bäst före"
+        description={`Vilka partier som står i lagret och när de går ut. Det som går ut först skickas först. Partier som går ut inom ${SHORT_DATED_DAYS} dagar markeras. Utgångna burkar säljs inte.`}
+        actions={
+          <button type="button" className="admin-btn primary" onClick={() => go('/admin/inkop')}>
+            + Inleverans
+          </button>
+        }
+      />
+      {error && <div className="admin-inline-message" role="alert">{error}</div>}
+      {msg && <div className="admin-inline-message" role="status" data-testid="status-batches">{msg}</div>}
+      {counts.utgangna > 0 && (
+        <div className="admin-inline-message batch-alert" role="note" data-testid="alert-expired">
+          <strong>{counts.utgangna === 1 ? '1 parti har gått ut.' : `${counts.utgangna} partier har gått ut.`}</strong> De burkarna säljs inte i butiken. Ta bort dem från hyllan och tryck på <em>Kassera</em>, så dras de från saldot.
+        </div>
+      )}
+
+      {stock && (
+        <section className="admin-panel">
+          <div className="orders-toolbar">
+            <WarehouseSelect data={stock} value={stock.warehouse} onChange={setWh} />
+            <div className="dc-seg" role="radiogroup" aria-label="Visa">
+              {FILTERS.map((f) => (
+                <button key={f.id} type="button" role="radio" aria-checked={filter === f.id} className={filter === f.id ? 'is-on' : ''} onClick={() => setFilter(f.id)} data-testid={`filter-batches-${f.id}`}>
+                  {f.label} ({counts[f.id]})
+                </button>
+              ))}
+            </div>
+            <input className="admin-control" type="search" placeholder="Sök produkt, SKU eller parti" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Sök parti" data-testid="input-search-batches" />
+          </div>
+          <div className="admin-table-wrap">
+            <table className="admin-table" data-testid="table-batches">
+              <thead>
+                <tr>
+                  <th scope="col">Vara</th>
+                  <th scope="col">Parti</th>
+                  <th scope="col">Bäst före</th>
+                  <th scope="col">Antal kvar</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">
+                    <span className="sr-only">Åtgärder</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {list === null ? (
+                  <tr>
+                    <td colSpan={6}>Laddar …</td>
+                  </tr>
+                ) : shown.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="admin-muted">
+                      {filter === 'alla' && !term ? 'Inga partier än. Fyll i partinummer och bäst före när du gör en inleverans, eller lägg in parti på burkar som redan står i lager (längre ner).' : 'Inga partier matchar.'}
+                    </td>
+                  </tr>
+                ) : (
+                  shown.map((b) => {
+                    const editing = edit?.id === b.id;
+                    return (
+                      <tr key={b.id} className={b.state === 'expired' ? 'batch-expired' : undefined} data-testid={`row-batch-${b.id}`}>
+                        <td>
+                          <button type="button" className="pf-link" onClick={() => go(`/admin/saldo/${b.variantId}`)}>
+                            <strong>{b.product}</strong>
+                          </button>
+                          <div className="admin-muted">
+                            {b.label ? `${b.label} · ` : ''}
+                            {b.sku}
+                          </div>
+                        </td>
+                        <td>
+                          {editing ? (
+                            <input className="admin-control batch-input" value={edit.code} onChange={(e) => setEdit({ ...edit, code: e.target.value })} aria-label="Partinummer" data-testid="input-edit-batch-code" />
+                          ) : (
+                            <strong>{b.code}</strong>
+                          )}
+                        </td>
+                        <td>
+                          {editing ? (
+                            <input className="admin-control batch-input" type="date" value={edit.bestBefore} onChange={(e) => setEdit({ ...edit, bestBefore: e.target.value })} aria-label="Bäst före" data-testid="input-edit-batch-date" />
+                          ) : (
+                            <>
+                              {b.bestBefore ?? '–'}
+                              {b.state !== 'empty' && b.state !== 'discarded' && <div className={b.state === 'expired' ? 'stock-zero' : 'admin-muted'}>{daysText(b.daysLeft)}</div>}
+                            </>
+                          )}
+                        </td>
+                        <td>
+                          <strong>{b.quantity}</strong>
+                        </td>
+                        <td>
+                          <span className={`admin-status ${STATE_TONE[b.state]}`}>{BATCH_STATE_LABEL[b.state]}</span>
+                        </td>
+                        <td className="batch-actions">
+                          {editing ? (
+                            <>
+                              <button
+                                type="button"
+                                className="admin-btn small primary"
+                                onClick={async () => {
+                                  if (await run(() => call('PUT', `/admin/stock-batches/${b.id}`, { code: edit.code, bestBefore: edit.bestBefore }), `Parti ${edit.code} är sparat.`)) setEdit(null);
+                                }}
+                                data-testid="button-save-batch"
+                              >
+                                Spara
+                              </button>
+                              <button type="button" className="admin-btn small" onClick={() => setEdit(null)}>
+                                Avbryt
+                              </button>
+                            </>
+                          ) : discard === b.id ? (
+                            <>
+                              <span className="admin-muted">Kassera {b.quantity} st?</span>
+                              <button
+                                type="button"
+                                className="admin-btn small danger"
+                                onClick={async () => {
+                                  if (await run(() => call('POST', `/admin/stock-batches/${b.id}/discard`, {}), `Parti ${b.code} är kasserat. ${b.quantity} st har dragits från saldot.`)) setDiscard(null);
+                                }}
+                                data-testid="button-confirm-discard"
+                              >
+                                Ja, kassera
+                              </button>
+                              <button type="button" className="admin-btn small" onClick={() => setDiscard(null)}>
+                                Avbryt
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button type="button" className="admin-btn small" onClick={() => { setDiscard(null); setEdit({ id: b.id, code: b.code, bestBefore: b.bestBefore ?? '' }); }} data-testid={`button-edit-batch-${b.id}`}>
+                                Ändra
+                              </button>
+                              {b.quantity > 0 && b.state !== 'discarded' && (
+                                <button type="button" className={`admin-btn small ${b.state === 'expired' ? 'danger' : ''}`} onClick={() => { setEdit(null); setDiscard(b.id); }} data-testid={`button-discard-${b.id}`}>
+                                  Kassera
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {list && (
+        <section className="admin-panel">
+          <div className="admin-panel-head">
+            <div>
+              <h2>Burkar utan parti ({untrackedTotal} st)</h2>
+              <p>Burkar i lager som inte har något partinummer, t.ex. det som fanns innan du började med partier. De skickas efter partierna med datum. Lägg in parti på dem om du vet vilket parti de kommer från.</p>
+            </div>
+          </div>
+          <div className="admin-table-wrap">
+            <table className="admin-table" data-testid="table-untracked">
+              <thead>
+                <tr>
+                  <th scope="col">Vara</th>
+                  <th scope="col">Utan parti</th>
+                  <th scope="col">
+                    <span className="sr-only">Lägg in parti</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {untracked.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="admin-muted">
+                      Alla burkar i lager har ett parti.
+                    </td>
+                  </tr>
+                ) : (
+                  untracked.map((u) =>
+                    assign?.variantId === u.variantId ? (
+                      <tr key={u.variantId} data-testid={`row-untracked-${u.variantId}`}>
+                        <td>
+                          <strong>{u.product}</strong>
+                          <div className="admin-muted">{u.label}</div>
+                        </td>
+                        <td colSpan={2}>
+                          <form
+                            className="batch-assign"
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              if (await run(() => call('POST', '/admin/stock-batches', { variantId: u.variantId, warehouseId: warehouse, code: assign.code, bestBefore: assign.bestBefore, quantity: Number(assign.quantity) }), `Parti ${assign.code} är tillagt.`)) setAssign(null);
+                            }}
+                          >
+                            <label className="admin-field">
+                              Partinummer
+                              <input className="admin-control" required value={assign.code} onChange={(e) => setAssign({ ...assign, code: e.target.value })} data-testid="input-assign-code" />
+                            </label>
+                            <label className="admin-field">
+                              Bäst före
+                              <input className="admin-control" type="date" value={assign.bestBefore} onChange={(e) => setAssign({ ...assign, bestBefore: e.target.value })} data-testid="input-assign-date" />
+                            </label>
+                            <label className="admin-field">
+                              Antal (max {u.quantity})
+                              <input className="admin-control batch-input" type="number" min={1} max={u.quantity} required value={assign.quantity} onChange={(e) => setAssign({ ...assign, quantity: e.target.value })} data-testid="input-assign-qty" />
+                            </label>
+                            <div className="admin-actions">
+                              <button type="submit" className="admin-btn primary small" data-testid="button-save-assign">
+                                Spara parti
+                              </button>
+                              <button type="button" className="admin-btn small" onClick={() => setAssign(null)}>
+                                Avbryt
+                              </button>
+                            </div>
+                          </form>
+                        </td>
+                      </tr>
+                    ) : (
+                      <tr key={u.variantId} data-testid={`row-untracked-${u.variantId}`}>
+                        <td>
+                          <strong>{u.product}</strong>
+                          <div className="admin-muted">
+                            {u.label ? `${u.label} · ` : ''}
+                            {u.sku}
+                          </div>
+                        </td>
+                        <td>{u.quantity} st</td>
+                        <td className="batch-actions">
+                          <button type="button" className="admin-btn small" onClick={() => setAssign({ variantId: u.variantId, code: '', bestBefore: '', quantity: String(u.quantity) })} data-testid={`button-assign-${u.variantId}`}>
+                            Lägg in parti
+                          </button>
+                        </td>
+                      </tr>
+                    ),
+                  )
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
     </>
   );

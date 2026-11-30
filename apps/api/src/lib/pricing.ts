@@ -4,6 +4,7 @@
 import { and, desc, eq, gte, inArray, isNull, lte, or, sql, type Column } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import * as s from '../db/schema.ts';
+import { expiredSql } from './batches.ts';
 
 /** Dagens datum i svensk tid, "ÅÅÅÅ-MM-DD". */
 export const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' });
@@ -90,13 +91,13 @@ export async function lowestPrice30Days(db: Db, variantId: string, date: string)
   return lowest30(rows, date);
 }
 
-/** Säljbart saldo per variant: summan över aktiva lager av (i lager − reserverat − spärrat). */
+/** Säljbart saldo per variant: summan över aktiva lager av (i lager − reserverat − spärrat − utgångna partier). */
 export async function availableStock(db: Db, variantIds: string[]): Promise<Map<string, number>> {
   if (!variantIds.length) return new Map();
   const rows = await db
     .select({
       variantId: s.stockLevels.variantId,
-      available: sql<number>`sum(max(${s.stockLevels.onHand} - ${s.stockLevels.reserved} - ${s.stockLevels.blocked}, 0))`,
+      available: sql<number>`sum(max(${s.stockLevels.onHand} - ${s.stockLevels.reserved} - ${s.stockLevels.blocked} - ${expiredSql()}, 0))`,
     })
     .from(s.stockLevels)
     .innerJoin(s.warehouses, eq(s.warehouses.id, s.stockLevels.warehouseId))

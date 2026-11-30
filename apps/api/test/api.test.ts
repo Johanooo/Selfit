@@ -1428,3 +1428,92 @@ describe('inloggning och roller', () => {
     delete process.env.SITE_PASSWORD;
   });
 });
+
+describe('partier och bäst före', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  const V = 'pwo-plus-blueberry-12';
+  const day = (offset: number) => {
+    const d = new Date(`${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date())}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + offset);
+    return d.toISOString().slice(0, 10);
+  };
+  const batches = async (all = false) => ((await send('GET', `/admin/stock-batches${all ? '?alla=1' : ''}`)).body.batches as any[]).filter((b) => b.variantId === V);
+  const byCode = async (code: string) => (await batches(true)).find((b) => b.code === code);
+  const row = async () => (await send('GET', '/admin/stock')).body.rows.find((r: any) => r.variantId === V);
+  const customer = { email: 'parti@example.se', phone: '070-1234567', firstName: 'P', lastName: 'Arti', address: 'Gatan 1', zip: '12345', city: 'Ort' };
+
+  it('inleverans med partinummer och bäst före skapar partier', async () => {
+    await send('POST', '/admin/stock/adjust', { variantId: V, warehouseId: 'wh_own', onHand: 10, reason: 'miscount' });
+    expect((await send('GET', '/admin/stock-batches')).body.untracked.find((u: any) => u.variantId === V).quantity).toBe(10);
+    const r = await send('POST', '/admin/stock/receipts', {
+      warehouseId: 'wh_own',
+      lines: [
+        { variantId: V, quantity: 6, batch: 'L-SENT', bestBefore: day(200) },
+        { variantId: V, quantity: 4, batch: 'L-TIDIG', bestBefore: day(30) },
+      ],
+    });
+    expect(r.body.total).toBe(10);
+    expect((await row()).onHand).toBe(20);
+    const list = await batches();
+    expect(list.map((b) => b.code)).toEqual(['L-TIDIG', 'L-SENT']); // det som går ut först står först
+    expect(list[0]).toMatchObject({ quantity: 4, state: 'short', daysLeft: 30 });
+    expect(list[1]).toMatchObject({ quantity: 6, state: 'ok' });
+    expect((await send('GET', '/admin/stock-receipts')).body[0].lines.map((l: any) => l.batch)).toContain(`Parti L-SENT · bäst före ${day(200)}`);
+    expect((await send('GET', '/admin/overview')).body.stock.shortDated).toBeGreaterThanOrEqual(1);
+  });
+
+  it('nekar fel datum och samma parti med annat bäst före', async () => {
+    expect((await send('POST', '/admin/stock/receipts', { warehouseId: 'wh_own', lines: [{ variantId: V, quantity: 1, batch: 'X', bestBefore: '2027-02-30' }] })).status).toBe(400);
+    expect((await send('POST', '/admin/stock/receipts', { warehouseId: 'wh_own', lines: [{ variantId: V, quantity: 1, batch: 'L-SENT', bestBefore: day(100) }] })).status).toBe(409);
+    expect((await row()).onHand).toBe(20); // inget sparades
+  });
+
+  it('parti på burkar som redan står i lager, och utgångna burkar säljs inte', async () => {
+    expect((await send('POST', '/admin/stock-batches', { variantId: V, warehouseId: 'wh_own', code: 'L-GAMMAL', bestBefore: day(-1), quantity: 100 })).status).toBe(409);
+    expect((await send('POST', '/admin/stock-batches', { variantId: V, warehouseId: 'wh_own', code: 'L-GAMMAL', bestBefore: day(-1), quantity: 3 })).status).toBe(200);
+    expect(await byCode('L-GAMMAL')).toMatchObject({ state: 'expired', quantity: 3 });
+    const r = await row();
+    expect(r.expired).toBe(3);
+    expect(r.available).toBe(r.onHand - r.reserved - r.blocked - 3);
+  });
+
+  it('skickad order tar det som går ut först, men aldrig utgånget', async () => {
+    const o = (await send('POST', '/checkout', { lines: [{ variantId: V, quantity: 5 }], customer, acceptTerms: true })).body;
+    expect(o.number).toBeTruthy();
+    await send('POST', `/orders/${o.number}/pay-test`, { token: o.token });
+    const id = (await send('GET', '/admin/orders')).body.find((x: any) => x.number === o.number).id;
+    expect((await send('POST', `/admin/orders/${id}/ship`, { carrier: 'PostNord', trackingNumber: '1' })).status).toBe(200);
+    expect((await byCode('L-TIDIG')).quantity).toBe(0);
+    expect((await byCode('L-SENT')).quantity).toBe(5);
+    expect((await byCode('L-GAMMAL')).quantity).toBe(3);
+    const ledger = (await send('GET', `/admin/stock/${V}`)).body.ledger;
+    expect(ledger[0]).toMatchObject({ eventType: 'sale', change: -5, comment: 'Parti L-TIDIG (4), Parti L-SENT (1)' });
+    const shipped = (await send('GET', `/admin/orders/${id}`)).body.events.find((e: any) => e.type === 'shipped');
+    expect(shipped.data.batches.map((b: any) => [b.code, b.quantity])).toEqual([['L-TIDIG', 4], ['L-SENT', 1]]);
+    // 15 i lager, 3 utgångna: det går inte att köpa 13.
+    expect((await row()).available).toBe(12);
+    expect((await send('POST', '/checkout', { lines: [{ variantId: V, quantity: 13 }], customer, acceptTerms: true })).status).toBe(409);
+  });
+
+  it('kassera ett utgånget parti drar det från saldot', async () => {
+    const b = await byCode('L-GAMMAL');
+    expect((await send('POST', `/admin/stock-batches/${b.id}/discard`, {})).status).toBe(200);
+    expect((await row())).toMatchObject({ onHand: 12, expired: 0 });
+    expect((await byCode('L-GAMMAL')).state).toBe('discarded');
+    expect((await batches()).map((x) => x.code)).toEqual(['L-SENT']);
+    expect((await send('GET', `/admin/stock/${V}`)).body.ledger[0]).toMatchObject({ change: -3, reason: 'Utgånget datum', comment: 'Parti L-GAMMAL' });
+    expect((await send('POST', `/admin/stock-batches/${b.id}/discard`, {})).status).toBe(409);
+  });
+
+  it('lägre saldo tar bort burkar från partierna, och partiet kan rättas', async () => {
+    await send('POST', '/admin/stock/adjust', { variantId: V, warehouseId: 'wh_own', onHand: 3, reason: 'miscount' });
+    expect((await byCode('L-SENT')).quantity).toBe(3);
+    const b = await byCode('L-SENT');
+    expect((await send('PUT', `/admin/stock-batches/${b.id}`, { code: 'L-SENT2', bestBefore: '2027-13-01' })).status).toBe(400);
+    expect((await send('PUT', `/admin/stock-batches/${b.id}`, { code: 'L-SENT2', bestBefore: day(210) })).status).toBe(200);
+    expect(await byCode('L-SENT2')).toMatchObject({ quantity: 3, daysLeft: 210 });
+  });
+});

@@ -12,6 +12,8 @@ import { cancelExpired } from '../lib/orders.ts';
 import { orderState } from './adminOrders.ts';
 import { variantNames } from './adminStock.ts';
 import { dayOf } from './adminReports.ts';
+import { expiredByLevel } from '../lib/batches.ts';
+import { batchState, swedishToday } from '../../../web/src/data/batches.ts';
 
 const SOLD = new Set(['captured', 'authorized', 'partially_refunded']);
 const kr = (ore: number) => Math.round(ore) / 100;
@@ -85,14 +87,19 @@ export function adminOverviewRoutes(db: Db) {
     }
 
     if (allowed('stock')) {
-      const [levels, warehouses] = await Promise.all([db.select().from(s.stockLevels), db.select().from(s.warehouses)]);
+      const [levels, warehouses, expired, batches] = await Promise.all([db.select().from(s.stockLevels), db.select().from(s.warehouses), expiredByLevel(db), db.select().from(s.batches)]);
+      const today = swedishToday();
+      const states = batches.map((b) => batchState(b, today));
       const low = levels
-        .map((l) => ({ l, available: Math.max(0, l.onHand - l.reserved - l.blocked) }))
+        .map((l) => ({ l, available: Math.max(0, l.onHand - l.reserved - l.blocked - (expired.get(`${l.variantId}|${l.warehouseId}`) ?? 0)) }))
         .filter(({ l, available }) => l.reorderPoint !== null && available <= l.reorderPoint)
         .sort((a, b) => a.available - b.available);
       const names = new Map((await variantNames(db, low.length ? low.map(({ l }) => l.variantId) : ['-'])).map((n) => [n.id, n]));
       out.stock = {
         lowCount: low.length,
+        /** Partier som går ut inom kort, och partier som redan gått ut men står kvar. */
+        shortDated: states.filter((x) => x === 'short').length,
+        expired: states.filter((x) => x === 'expired').length,
         low: low.slice(0, 6).map(({ l, available }) => ({
           variantId: l.variantId,
           name: names.get(l.variantId)?.product ?? l.variantId,

@@ -13,6 +13,7 @@ import * as s from '../db/schema.ts';
 import { quoteCart } from '../routes/cart.ts';
 import { automaticRules, checkCode } from '../routes/discounts.ts';
 import { currentActor } from './adminAuth.ts';
+import { expiredQuantity, picksText, takeFefo, type BatchPick } from './batches.ts';
 import { familyTargets } from './campaigns.ts';
 import { vatIncluded, vatRatesOn, today } from './pricing.ts';
 
@@ -133,7 +134,8 @@ async function reserve(db: Db, lines: { variantId: string; quantity: number; nam
     levels.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
     let left = l.quantity;
     for (const { lvl } of levels) {
-      const free = Math.max(0, lvl.onHand - lvl.reserved - lvl.blocked);
+      // Burkar i utgångna partier säljs inte.
+      const free = Math.max(0, lvl.onHand - lvl.reserved - lvl.blocked - (await expiredQuantity(db, l.variantId, lvl.warehouseId)));
       const take = Math.min(free, left);
       if (take <= 0) continue;
       await db
@@ -320,9 +322,13 @@ export async function shipOrder(db: Db, id: string, input: { carrier: string; tr
   if (o.fulfillmentStatus !== 'unfulfilled' && o.fulfillmentStatus !== 'picked' && o.fulfillmentStatus !== 'on_hold') throw new CheckoutError('Ordern kan inte skickas i det här läget.', 409);
   const now = new Date().toISOString();
   const actor = actorName();
+  const picked: (BatchPick & { variantId: string })[] = [];
   for (const r of await reservationsOf(db, o.id)) {
     const [lvl] = await db.select().from(s.stockLevels).where(and(eq(s.stockLevels.variantId, r.variantId), eq(s.stockLevels.warehouseId, r.warehouseId)));
     if (!lvl) continue;
+    // Det som går ut först skickas först (FEFO). Sparas så att vi vet vilka partier kunden fick.
+    const picks = await takeFefo(db, r.variantId, r.warehouseId, r.quantity, lvl.onHand);
+    picked.push(...picks.filter((p) => p.code).map((p) => ({ ...p, variantId: r.variantId })));
     const onHand = Math.max(0, lvl.onHand - r.quantity);
     await db
       .update(s.stockLevels)
@@ -336,6 +342,7 @@ export async function shipOrder(db: Db, id: string, input: { carrier: string; tr
       change: -r.quantity,
       balanceAfter: onHand,
       reason: `Order ${o.number}`,
+      comment: picksText(picks),
       referenceType: 'order',
       referenceId: o.id,
       actor,
@@ -345,7 +352,7 @@ export async function shipOrder(db: Db, id: string, input: { carrier: string; tr
     .update(s.orders)
     .set({ fulfillmentStatus: 'shipped', shippedAt: now, carrier: input.carrier.trim() || null, trackingNumber: input.trackingNumber.trim() || null })
     .where(eq(s.orders.id, o.id));
-  await event(db, o.id, 'shipped', { carrier: input.carrier, trackingNumber: input.trackingNumber });
+  await event(db, o.id, 'shipped', { carrier: input.carrier, trackingNumber: input.trackingNumber, ...(picked.length ? { batches: picked } : {}) });
 }
 
 export async function addNote(db: Db, id: string, text: string) {

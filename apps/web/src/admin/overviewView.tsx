@@ -26,6 +26,8 @@ interface Overview {
   };
   stock?: {
     lowCount: number;
+    shortDated: number;
+    expired: number;
     low: { variantId: string; name: string; label: string; warehouse: string; available: number; reorderPoint: number | null }[];
   };
 }
@@ -109,6 +111,7 @@ export function OverviewView({ go }: { go: (path: string) => void }) {
   const todo = [
     o && { label: 'Att skicka', value: o.toShip, foot: o.toShip ? 'Betalda ordrar som väntar' : 'Allt är skickat', href: '/admin/order', tone: o.toShip ? 'info' : 'good', testId: 'todo-to-ship' },
     o && { label: 'Väntar på betalning', value: o.unpaid, foot: 'Avbryts själv efter 30 min', href: '/admin/order?flik=unpaid', tone: 'muted', testId: 'todo-unpaid' },
+    st && (st.shortDated || st.expired) ? { label: 'Bäst före', value: st.shortDated + st.expired, foot: st.expired ? `${plural(st.expired, 'parti har', 'partier har')} gått ut` : 'Partier som snart går ut', href: '/admin/partier?status=snart', tone: st.expired ? 'warn' : 'info', testId: 'todo-best-before' } : null,
     st && { label: 'Lågt saldo', value: st.lowCount, foot: st.lowCount ? 'Dags att beställa mer' : 'Inget behöver beställas', href: '/admin/saldo?lagt=1', tone: st.lowCount ? 'warn' : 'good', testId: 'todo-low-stock' },
   ].filter(Boolean) as { label: string; value: number; foot: string; href: string; tone: string; testId: string }[];
 

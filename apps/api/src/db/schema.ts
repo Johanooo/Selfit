@@ -266,16 +266,27 @@ export const stockLedger = sqliteTable(
   (t) => [index('stock_ledger_variant_idx').on(t.variantId, t.warehouseId)],
 );
 
-export const batches = sqliteTable('batches', {
-  id: id(),
-  variantId: text('variant_id').notNull().references(() => variants.id),
-  warehouseId: text('warehouse_id').notNull().references(() => warehouses.id),
-  code: text('code').notNull(),
-  bestBefore: text('best_before'),
-  quantity: integer('quantity').notNull(),
-  status: text('status', { enum: ['sellable', 'short_dated', 'blocked', 'discarded'] }).notNull().default('sellable'),
-  warehouseRef: text('warehouse_ref'),
-});
+/**
+ * Partier: vilka burkar som står i lager, med partinummer och bäst före (YYYY-MM-DD).
+ * quantity = antal kvar av partiet. Summan av partierna är aldrig större än saldot (on_hand);
+ * resten av saldot räknas som "utan parti". Utgångna partier räknas bort från tillgängligt.
+ */
+export const batches = sqliteTable(
+  'batches',
+  {
+    id: id(),
+    variantId: text('variant_id').notNull().references(() => variants.id),
+    warehouseId: text('warehouse_id').notNull().references(() => warehouses.id),
+    code: text('code').notNull(),
+    bestBefore: text('best_before'),
+    quantity: integer('quantity').notNull(),
+    status: text('status', { enum: ['sellable', 'short_dated', 'blocked', 'discarded'] }).notNull().default('sellable'),
+    warehouseRef: text('warehouse_ref'),
+    receivedAt: text('received_at'),
+    receiptId: text('receipt_id'),
+  },
+  (t) => [index('batches_variant_idx').on(t.variantId, t.warehouseId)],
+);
 
 // ---------- Frakt ----------
 

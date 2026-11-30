@@ -117,7 +117,7 @@ export function permissionsForApi(method: string, path: string): Permission[] | 
   }
   if (is('/admin/tax') || is('/admin/deposits')) return read ? 'any' : ['settings'];
   if (is('/admin/orders') || is('/admin/customers')) return ['orders'];
-  if (is('/admin/stock') || is('/admin/stock-receipts') || is('/admin/warehouses')) return ['stock'];
+  if (is('/admin/stock') || is('/admin/stock-receipts') || is('/admin/stock-batches') || is('/admin/warehouses')) return ['stock'];
   if (is('/admin/campaigns') || is('/admin/discounts') || is('/admin/discount-customers')) return read ? 'any' : ['marketing'];
   if (is('/admin/pages')) return read ? 'any' : ['content'];
   if (is('/admin/media')) return read ? 'any' : ['catalog', 'content'];

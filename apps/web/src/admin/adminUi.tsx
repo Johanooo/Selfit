@@ -48,7 +48,6 @@ export const DEMO_ROUTES: { prefix: string; note: string }[] = [
   { prefix: '/admin/order/ny', note: 'Manuella ordrar är inte byggda än. Riktiga ordrar från kassan finns under Ordrar.' },
   { prefix: '/admin/manuella-order', note: 'Manuella ordrar är inte byggda än.' },
   { prefix: '/admin/returer', note: 'Returer byggs i nästa steg. Avbryta en order går redan under Ordrar.' },
-  { prefix: '/admin/partier', note: 'Partier och bäst före kommer med lagret (DSV).' },
   { prefix: '/admin/lager', note: 'Lagerkopplingen till DSV är inte byggd än.' },
   { prefix: '/admin/flyttar', note: 'Lagerflyttar kommer med lagret (DSV).' },
   { prefix: '/admin/plock-pack', note: 'Plock och pack kommer med lagret.' },
