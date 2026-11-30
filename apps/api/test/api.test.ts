@@ -1836,7 +1836,7 @@ describe('plock och pack', () => {
 
   it('fraktbolaget väljs per fraktsätt i Inställningar → Frakt', async () => {
     const sh = (await get('/settings')).body.shipping;
-    expect(sh.methods.ombud.carrier).toBe('PostNord');
+    expect(sh.methods.ombud.carrier).toBe(''); // inget fraktbolag förvalt
     const r = await app.request('/api/admin/settings/shipping', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...sh, methods: { ...sh.methods, hem: { ...sh.methods.hem, carrier: 'Budbee' } } }) });
     expect(r.status).toBe(200);
     const [m] = await db.select().from(s.shippingMethods).where(eq(s.shippingMethods.id, 'ship_hem'));
@@ -1931,7 +1931,7 @@ describe('koppling till DSV (Ongoing)', () => {
     r = (await send('GET', '/admin/integrations/ongoing')).body;
     expect(r.lastTest.ok).toBe(true); // samma uppgifter, testet gäller fortfarande
     expect(r.readiness.checks.find((x: any) => x.key === 'test').ok).toBe(true);
-    expect(r.readiness.shipping.find((m: any) => m.id === 'ship_ombud')).toMatchObject({ carrier: 'PostNord', transporterCode: 'PLAB', serviceCode: 'P19' });
+    expect(r.readiness.shipping.find((m: any) => m.id === 'ship_ombud')).toMatchObject({ transporterCode: 'PLAB', serviceCode: 'P19' });
     expect((await send('POST', '/admin/integrations/ongoing/test')).body.ok).toBe(true);
   });
 

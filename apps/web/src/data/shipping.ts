@@ -36,8 +36,8 @@ export const defaultShipping: ShippingSettings = {
   methods: {
     ombud: {
       name: 'Hämta hos ombud',
-      carrier: 'PostNord',
-      text: 'PostNord, {leveranstid}. Närmaste ombud väljs utifrån postnummer.',
+      carrier: '',
+      text: 'Leverans {leveranstid}. Närmaste ombud väljs utifrån postnummer.',
       price: 49,
       priceOverFree: 0,
       active: true,
