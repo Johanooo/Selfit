@@ -480,7 +480,9 @@ function searchScore(r: Pick<StockRow, 'product' | 'label' | 'sku'>, query: stri
  * Sökfält för att välja en vara. Skriv några ord eller skanna streckkoden (EAN).
  * Piltangenter och Enter väljer. En exakt EAN-träff väljs direkt (streckkodsläsare skickar Enter).
  */
-function VariantSearch({ options, value, onPick, index, exclude }: { options: StockRow[]; value: string; onPick: (variantId: string) => void; index: number; exclude: string[] }) {
+export type VariantOption = Pick<StockRow, 'variantId' | 'sku' | 'ean' | 'product' | 'label' | 'onHand'>;
+
+export function VariantSearch({ options, value, onPick, index, exclude }: { options: VariantOption[]; value: string; onPick: (variantId: string) => void; index: number; exclude: string[] }) {
   const current = options.find((o) => o.variantId === value);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);

@@ -122,7 +122,7 @@ export async function priceCheckout(db: Db, input: { lines: CheckoutLine[]; ship
 type Reservation = { variantId: string; warehouseId: string; quantity: number };
 
 /** Reserverar varorna, i första hand i standardlagret. Kastar om något tagit slut under tiden. */
-async function reserve(db: Db, lines: { variantId: string; quantity: number; name: string }[]) {
+export async function reserve(db: Db, lines: { variantId: string; quantity: number; name: string }[]) {
   const out: Reservation[] = [];
   const now = new Date().toISOString();
   for (const l of lines) {
@@ -182,7 +182,7 @@ export interface CustomerInput {
   newsletter?: boolean;
 }
 
-async function nextNumber(db: Db) {
+export async function nextNumber(db: Db) {
   const d = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' }).replace(/-/g, '').slice(2);
   const rows = await db.select({ number: s.orders.number }).from(s.orders).where(like(s.orders.number, `SF-${d}-%`));
   const max = Math.max(0, ...rows.map((r) => Number(r.number.split('-')[2]) || 0));
@@ -280,22 +280,26 @@ export async function payTest(db: Db, number: string, token: string) {
   if (!o || !o.accessToken || o.accessToken !== token) throw new CheckoutError('Ordern finns inte.', 404);
   if (o.paymentProvider !== 'test') throw new CheckoutError('Den här ordern betalas på annat sätt.', 409);
   if (o.paymentStatus === 'captured') return o;
-  if (o.paymentStatus !== 'pending' || o.fulfillmentStatus === 'cancelled') throw new CheckoutError(`Ordern betalades inte inom ${UNPAID_MINUTES} minuter och har avbrutits. Lägg varorna i varukorgen igen.`, 409);
+  if (o.paymentStatus !== 'pending' || o.fulfillmentStatus === 'cancelled') throw new CheckoutError(o.source === 'manual' ? 'Betallänken gäller inte längre. Kontakta oss så hjälper vi dig.' : `Ordern betalades inte inom ${UNPAID_MINUTES} minuter och har avbrutits. Lägg varorna i varukorgen igen.`, 409);
   const now = new Date().toISOString();
   await db.update(s.orders).set({ paymentStatus: 'captured', paidAt: now, paymentProviderRef: `test-${randomBytes(4).toString('hex')}` }).where(eq(s.orders.id, o.id));
   await event(db, o.id, 'paid', { provider: 'test', amount: o.totalOre }, 'Kund');
   return (await orderByNumber(db, number))!;
 }
 
-/** Avbryter obetalda ordrar äldre än 30 minuter och släpper varorna. */
+/** Manuella ordrar med betallänk får längre tid på sig att betala. */
+export const MANUAL_UNPAID_DAYS = 7;
+
+/** Avbryter obetalda ordrar äldre än 30 minuter (manuella med betallänk: 7 dagar) och släpper varorna. */
 export async function cancelExpired(db: Db) {
   const cutoff = new Date(Date.now() - UNPAID_MINUTES * 60_000).toISOString();
-  const old = await db.select().from(s.orders).where(and(eq(s.orders.paymentStatus, 'pending'), lt(s.orders.createdAt, cutoff)));
+  const manualCutoff = new Date(Date.now() - MANUAL_UNPAID_DAYS * 86_400_000).toISOString();
+  const old = (await db.select().from(s.orders).where(and(eq(s.orders.paymentStatus, 'pending'), lt(s.orders.createdAt, cutoff)))).filter((o) => o.source !== 'manual' || o.createdAt < manualCutoff);
   for (const o of old) {
     if (o.fulfillmentStatus === 'cancelled') continue;
     await release(db, o.id);
     await db.update(s.orders).set({ paymentStatus: 'cancelled', fulfillmentStatus: 'cancelled', cancelledAt: new Date().toISOString() }).where(eq(s.orders.id, o.id));
-    await event(db, o.id, 'cancelled', { reason: `Inte betald inom ${UNPAID_MINUTES} minuter` }, 'System');
+    await event(db, o.id, 'cancelled', { reason: o.source === 'manual' ? `Inte betald inom ${MANUAL_UNPAID_DAYS} dagar` : `Inte betald inom ${UNPAID_MINUTES} minuter` }, 'System');
   }
   return old.length;
 }
@@ -318,7 +322,7 @@ export async function cancelOrder(db: Db, id: string, reason: string) {
 export async function shipOrder(db: Db, id: string, input: { carrier: string; trackingNumber: string }) {
   const [o] = await db.select().from(s.orders).where(eq(s.orders.id, id));
   if (!o) throw new CheckoutError('Ordern finns inte.', 404);
-  if (o.paymentStatus !== 'captured') throw new CheckoutError('Ordern är inte betald än.', 409);
+  if (o.paymentStatus !== 'captured' && o.paymentStatus !== 'not_required') throw new CheckoutError('Ordern är inte betald än.', 409);
   if (o.fulfillmentStatus !== 'unfulfilled' && o.fulfillmentStatus !== 'picked' && o.fulfillmentStatus !== 'on_hold') throw new CheckoutError('Ordern kan inte skickas i det här läget.', 409);
   const now = new Date().toISOString();
   const actor = actorName();

@@ -1681,3 +1681,87 @@ describe('omdirigeringar', () => {
     expect((await visit('/produkt/x-tva')).location).toBe('/produkt/x-ett');
   });
 });
+
+describe('manuella ordrar', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  const customer = { email: 'Telefon@Example.se', phone: '070-7654321', firstName: 'Tor', lastName: 'Telefon', address: 'Vägen 2', zip: '702 10', city: 'Örebro' };
+  let V: any, W: any;
+  const stock = async (id: string) => (await db.select().from(s.stockLevels).where(eq(s.stockLevels.variantId, id)))[0];
+
+  it('listar varor med pris och saldo', async () => {
+    const list = (await send('GET', '/admin/orders/manual/variants')).body as any[];
+    const ok = list.filter((v) => v.priceOre > 0 && v.available >= 5);
+    [V, W] = [ok[ok.length - 1], ok[ok.length - 2]];
+    expect(V).toMatchObject({ product: expect.any(String), sku: expect.any(String) });
+  });
+
+  it('räknar ut eget pris, rabatt och eget fraktpris', async () => {
+    const q = (await send('POST', '/admin/orders/manual/quote', { lines: [{ variantId: V.variantId, quantity: 2, unitPriceOre: 10000 }, { variantId: W.variantId, quantity: 1 }], discount: { type: 'percent', value: 10 }, shippingOre: 4900, payment: 'paid' })).body;
+    const goods = 2 * 10000 + W.priceOre;
+    expect(q.goodsOre).toBe(goods);
+    expect(q.discountOre).toBe(Math.round(goods * 0.1));
+    expect(q.shippingOre).toBe(4900);
+    expect(q.totalOre).toBe(goods - q.discountOre + q.depositOre + 4900);
+    expect(q.lines.find((l: any) => l.variantId === V.variantId)).toMatchObject({ unitPriceOre: 10000, catalogPriceOre: V.priceOre });
+    const free = (await send('POST', '/admin/orders/manual/quote', { lines: [{ variantId: V.variantId, quantity: 1 }], payment: 'free' })).body;
+    expect(free).toMatchObject({ goodsOre: 0, depositOre: 0, shippingOre: 0, totalOre: 0, vatOre: 0 });
+    expect((await send('POST', '/admin/orders/manual/quote', { lines: [], payment: 'paid' })).status).toBe(400);
+  });
+
+  it('redan betald: sparas som manuell, reserverar varor och kan skickas', async () => {
+    const before = await stock(V.variantId);
+    expect((await send('POST', '/admin/orders/manual', { lines: [{ variantId: V.variantId, quantity: 1 }], customer, payment: 'paid' })).body.error).toMatch(/varför/);
+    const r = await send('POST', '/admin/orders/manual', { lines: [{ variantId: V.variantId, quantity: 2 }], customer, payment: 'paid', paymentNote: 'Swish', reason: 'Beställning på telefon' });
+    expect(r.status).toBe(200);
+    expect(r.body.paymentUrl).toBeNull();
+    expect((await stock(V.variantId)).reserved).toBe(before.reserved + 2);
+    const d = (await send('GET', `/admin/orders/${r.body.id}`)).body;
+    expect(d.order).toMatchObject({ source: 'manual', manualReason: 'Beställning på telefon', paymentStatus: 'captured', paymentProvider: 'manual', paymentProviderRef: 'Swish', email: 'telefon@example.se', state: 'to_ship' });
+    expect(d.events.map((e: any) => e.type)).toEqual(expect.arrayContaining(['created', 'paid']));
+    expect((await send('GET', '/admin/orders')).body.find((o: any) => o.id === r.body.id).source).toBe('manual');
+    expect((await send('POST', `/admin/orders/${r.body.id}/ship`, { carrier: 'PostNord', trackingNumber: '1' })).status).toBe(200);
+    // Retur på en order betald med Swish: registreras, pengarna betalas tillbaka för hand.
+    expect((await send('POST', `/admin/orders/${r.body.id}/returns`, { lines: [], amountOre: 100, reason: 'Annat', notify: false })).status).toBe(200);
+  });
+
+  it('betallänk: väntar på betalning och kunden kan betala med länken', async () => {
+    const r = (await send('POST', '/admin/orders/manual', { lines: [{ variantId: W.variantId, quantity: 1 }], customer, payment: 'link', reason: 'Företagskund' })).body;
+    expect(r.paymentUrl).toContain(`/kassa/betala?order=${r.number}&t=`);
+    const d = (await send('GET', `/admin/orders/${r.id}`)).body;
+    expect(d.order.state).toBe('unpaid');
+    expect(d.paymentUrl).toBe(r.paymentUrl);
+    const token = new URL(r.paymentUrl).searchParams.get('t');
+    expect((await send('POST', `/orders/${r.number}/pay-test`, { token })).body.paymentStatus).toBe('captured');
+    expect((await send('GET', `/admin/orders/${r.id}`)).body.paymentUrl).toBeNull();
+  });
+
+  it('obetald manuell order avbryts inte efter 30 minuter, men efter 7 dagar', async () => {
+    const r = (await send('POST', '/admin/orders/manual', { lines: [{ variantId: W.variantId, quantity: 1 }], customer, payment: 'link', reason: 'Väntar' })).body;
+    const old = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    await db.update(s.orders).set({ createdAt: old(1) }).where(eq(s.orders.id, r.id));
+    await send('GET', '/admin/orders');
+    expect((await send('GET', `/admin/orders/${r.id}`)).body.order.state).toBe('unpaid');
+    await db.update(s.orders).set({ createdAt: old(8) }).where(eq(s.orders.id, r.id));
+    await send('GET', '/admin/orders');
+    expect((await send('GET', `/admin/orders/${r.id}`)).body.order.state).toBe('cancelled');
+  });
+
+  it('kostnadsfri ersättning kopplas till ursprungsordern', async () => {
+    const orig = (await send('GET', '/admin/orders')).body.find((o: any) => o.source === 'manual');
+    expect((await send('POST', '/admin/orders/manual', { lines: [{ variantId: V.variantId, quantity: 1 }], customer, payment: 'free', reason: 'Ersättning', originalOrderNumber: 'SF-000000-9999' })).status).toBe(400);
+    const r = (await send('POST', '/admin/orders/manual', { lines: [{ variantId: V.variantId, quantity: 1 }], customer, payment: 'free', reason: 'Ersättning för trasig burk', originalOrderNumber: orig.number })).body;
+    expect(r.totalOre).toBe(0);
+    const d = (await send('GET', `/admin/orders/${r.id}`)).body;
+    expect(d.order).toMatchObject({ paymentStatus: 'not_required', totalOre: 0, state: 'to_ship' });
+    expect(d.original).toEqual({ id: orig.id, number: orig.number });
+    expect((await send('POST', `/admin/orders/${r.id}/ship`, { carrier: 'PostNord', trackingNumber: '2' })).status).toBe(200);
+  });
+
+  it('fyller i kundens senaste adress', async () => {
+    expect((await send('GET', '/admin/orders/manual/customer?email=TELEFON@example.se')).body).toMatchObject({ firstName: 'Tor', lastName: 'Telefon', address: 'Vägen 2', zip: '70210', city: 'Örebro' });
+    expect((await send('GET', '/admin/orders/manual/customer?email=ingen@example.se')).body).toBeNull();
+  });
+});

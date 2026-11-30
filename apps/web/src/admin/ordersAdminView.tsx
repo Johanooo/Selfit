@@ -26,6 +26,7 @@ interface OrderRow {
   paymentStatus: string;
   shippingMethod: string | null;
   paymentProvider: string | null;
+  source: 'web' | 'manual';
 }
 
 const STATE: Record<State, { label: string; tone: string }> = {
@@ -80,7 +81,16 @@ export function OrdersListView({ go }: { go: (path: string) => void }) {
 
   return (
     <>
-      <PageHeading kicker="Försäljning" title="Ordrar" description="Beställningar från kassan. Markera som skickad när paketet har lämnats, så dras varorna från saldot." />
+      <PageHeading
+        kicker="Försäljning"
+        title="Ordrar"
+        description="Beställningar från kassan och ordrar som lagts för hand. Markera som skickad när paketet har lämnats, så dras varorna från saldot."
+        actions={
+          <button type="button" className="admin-btn primary" onClick={() => go('/admin/order/ny')} data-testid="button-new-order">
+            + Ny order
+          </button>
+        }
+      />
       {error && <div className="admin-inline-message" role="alert">{error}</div>}
       <section className="admin-panel">
         <div className="orders-toolbar">
@@ -120,6 +130,7 @@ export function OrdersListView({ go }: { go: (path: string) => void }) {
                   <tr key={o.id} {...rowLink(() => go(`/admin/order/${o.id}`), `Öppna order ${o.number}`)} data-testid={`row-order-${o.number}`}>
                     <td>
                       <strong>{o.number}</strong>
+                      {o.source === 'manual' && <span className="admin-status info order-manual">Manuell</span>}
                       <div className="admin-muted">{when(o.createdAt)}</div>
                     </td>
                     <td>
@@ -175,7 +186,11 @@ interface Detail {
     trackingNumber: string | null;
     customerId: string | null;
     refundedOre: number;
+    source: 'web' | 'manual';
+    manualReason: string | null;
   };
+  original: { id: string; number: string } | null;
+  paymentUrl: string | null;
   lines: { id: string; sku: string; name: string; quantity: number; unitPriceOre: number; discountOre: number; depositOre: number; lineTotalOre: number; vatRateBp: number }[];
   events: { id: string; type: string; data: Record<string, unknown> | null; actor: string; createdAt: string }[];
   customer: { id: string; name: string | null } | null;
@@ -293,10 +308,11 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
         badge={
           <span className="orders-badges">
             <StatusBadge state={o.state} />
-            <span className={`admin-status ${o.paymentStatus === 'captured' ? 'good' : o.paymentStatus === 'pending' ? '' : 'bad'}`}>
+            <span className={`admin-status ${o.paymentStatus === 'captured' || o.paymentStatus === 'not_required' ? 'good' : o.paymentStatus === 'pending' ? '' : 'bad'}`}>
               {PAYMENT[o.paymentStatus] ?? o.paymentStatus}
               {o.paymentProvider === 'test' ? ' (test)' : ''}
             </span>
+            {o.source === 'manual' && <span className="admin-status info">Manuell</span>}
           </span>
         }
         description={`Lagd ${when(o.createdAt)}${o.shippingMethodName ? ` · ${o.shippingMethodName}` : ''}`}
@@ -641,6 +657,20 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
               )}
             </p>
           </section>
+          {o.source === 'manual' && (
+            <section className="admin-panel orders-card" data-testid="card-manual-order">
+              <h2>Manuell order</h2>
+              <p>{o.manualReason}</p>
+              {d.original && (
+                <p>
+                  Ersätter{' '}
+                  <button type="button" className="pf-link" onClick={() => go(`/admin/order/${d.original!.id}`)}>
+                    {d.original.number}
+                  </button>
+                </p>
+              )}
+            </section>
+          )}
           {a && (
             <section className="admin-panel orders-card">
               <h2>Leveransadress</h2>
@@ -678,6 +708,17 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
               {o.paidAt ? ` ${when(o.paidAt)}` : ''}
             </p>
             {o.refundedOre > 0 && <p>Återbetalt: {ore(o.refundedOre)}</p>}
+            {o.paymentProvider === 'manual' && <p className="admin-muted">Betald utanför butiken{o.paymentProviderRef ? ` (${o.paymentProviderRef})` : ''}. Pengar som ska tillbaka betalas för hand.</p>}
+            {o.paymentStatus === 'not_required' && <p className="admin-muted">Kostnadsfri order.</p>}
+            {d.paymentUrl && (
+              <div className="manual-link" data-testid="order-payment-link">
+                <p>Betallänk till kunden (gäller 7 dagar från att ordern lades):</p>
+                <input className="admin-control" readOnly value={d.paymentUrl} onFocus={(e) => e.target.select()} aria-label="Betallänk" />
+                <button type="button" className="admin-btn small" onClick={() => void navigator.clipboard?.writeText(d.paymentUrl ?? '').then(() => setMsg('Betallänken är kopierad.'))}>
+                  Kopiera länken
+                </button>
+              </div>
+            )}
             {o.paymentProvider === 'test' && <p className="admin-muted">Testbetalning, inga pengar har dragits.</p>}
             {o.discountCode && <p className="admin-muted">Rabattkod: {o.discountCode}</p>}
           </section>

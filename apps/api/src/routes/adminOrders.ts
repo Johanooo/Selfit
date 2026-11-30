@@ -11,6 +11,9 @@ import { currentActor } from '../lib/adminAuth.ts';
 import { originFrom, queueOrderEmail, sendOrderEmail } from '../lib/orderEmails.ts';
 import { addNote, cancelExpired, cancelOrder, CheckoutError, orderDetail, shipOrder } from '../lib/orders.ts';
 import { createReturn, quoteReturn, RETURN_REASONS, returnOptions } from '../lib/returns.ts';
+import { createManualOrder, lastCustomerDetails, priceManual } from '../lib/manualOrders.ts';
+import { quoteCart } from './cart.ts';
+import { variantNames } from './adminStock.ts';
 
 /** Ett enkelt läge för listan: vad behöver göras med ordern? */
 export function orderState(o: Pick<typeof s.orders.$inferSelect, 'paymentStatus' | 'fulfillmentStatus'>) {
@@ -33,6 +36,7 @@ const listView = (o: typeof s.orders.$inferSelect, items = 0) => ({
   state: orderState(o),
   shippingMethod: o.shippingMethodName,
   paymentProvider: o.paymentProvider,
+  source: o.source,
 });
 
 export function adminOrderRoutes(db: Db) {
@@ -58,12 +62,95 @@ export function adminOrderRoutes(db: Db) {
     return c.json(rows.map((o) => listView(o, itemsBy.get(o.id) ?? 0)));
   });
 
+  // ---------------------------------------------------------------- Manuella ordrar
+
+  /** Varor att välja bland: namn, pris i butiken (med kampanj) och hur många som finns. */
+  app.get('/admin/orders/manual/variants', async (c) => {
+    const names = (await variantNames(db)).filter((n) => n.status === 'active' && n.productStatus !== 'archived');
+    const q = await quoteCart(db, { lines: names.map((n) => ({ variantId: n.id, quantity: 1 })) });
+    const byId = new Map(q.lines.map((l) => [l.variantId, l]));
+    return c.json(
+      names.map((n) => {
+        const l = byId.get(n.id);
+        return { variantId: n.id, sku: n.sku, ean: n.gtin ?? '', product: n.product, label: n.label, priceOre: l && 'unitPriceOre' in l ? l.unitPriceOre : null, available: l?.available ?? 0 };
+      }),
+    );
+  });
+
+  /** Kundens uppgifter från senaste ordern, för att fylla i formuläret. */
+  app.get('/admin/orders/manual/customer', async (c) => c.json(await lastCustomerDetails(db, c.req.query('email') ?? '')));
+
+  const manualPrice = z.object({
+    lines: z.array(z.object({ variantId: z.string().min(1), quantity: z.number().int().min(1, 'Antal måste vara minst 1.').max(9999), unitPriceOre: z.number().int().min(0, 'Priset kan inte vara negativt.').max(100_000_000).nullable().optional() })).max(100).default([]),
+    discount: z.object({ type: z.enum(['amount', 'percent']), value: z.number().min(0).max(100_000_000) }).nullable().optional(),
+    shippingMethodId: z.string().nullable().optional(),
+    shippingOre: z.number().int().min(0).max(10_000_000).nullable().optional(),
+    payment: z.enum(['paid', 'link', 'free']).default('paid'),
+  });
+
+  app.post('/admin/orders/manual/quote', async (c) => {
+    const body = manualPrice.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: body.error.issues[0]?.message ?? 'Kontrollera fälten.' }, 400);
+    try {
+      const p = await priceManual(db, body.data);
+      return c.json({
+        lines: p.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity, unitPriceOre: l.unitPriceOre, catalogPriceOre: l.catalogPriceOre, lineTotalOre: l.lineTotalOre, discountOre: l.discountOre, depositOre: l.depositOre, available: l.available })),
+        shippingMethodId: p.method.id,
+        goodsOre: p.goodsOre,
+        discountOre: p.discountOre,
+        depositOre: p.depositOre,
+        shippingOre: p.shippingOre,
+        standardShippingOre: p.standardShippingOre,
+        vatOre: p.vatOre,
+        totalOre: p.totalOre,
+      });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  /** Lägg en order för hand. */
+  app.post('/admin/orders/manual', async (c) => {
+    const text = (max: number, msg: string) => z.string({ message: msg }).trim().min(1, msg).max(max);
+    const body = manualPrice
+      .extend({
+        customer: z.object({
+          email: z.string().trim().email('Ange kundens e-postadress.').max(200),
+          phone: z.string().trim().regex(/^[+\d][\d\s-]{6,19}$/, 'Ange ett telefonnummer, t.ex. 070-123 45 67.'),
+          firstName: text(60, 'Ange förnamn.'),
+          lastName: text(60, 'Ange efternamn.'),
+          address: text(120, 'Ange gatuadress.'),
+          zip: z.string().trim().regex(/^\d{3}\s?\d{2}$/, 'Ange postnummer med fem siffror.'),
+          city: text(60, 'Ange ort.'),
+        }),
+        reason: text(200, 'Skriv varför ordern läggs för hand, t.ex. Beställning på telefon.'),
+        paymentNote: z.string().trim().max(100).optional(),
+        originalOrderNumber: z.string().trim().max(40).optional(),
+        notify: z.boolean().default(true),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: body.error.issues[0]?.message ?? 'Kontrollera fälten.' }, 400);
+    try {
+      const o = await createManualOrder(db, body.data);
+      // Orderbekräftelse direkt om ordern redan är betald eller kostnadsfri. Med betallänk skickas den när kunden betalar.
+      if (body.data.notify && o.payment !== 'link') queueOrderEmail(db, o.id, 'order_confirmation', originFrom(c));
+      await logChange(db, { action: 'Manuell order skapad', object: `Order: ${o.number}`, details: [{ field: 'Orsak', from: '', to: body.data.reason }, { field: 'Totalt', from: '', to: `${(o.totalOre / 100).toLocaleString('sv-SE')} kr` }] });
+      const paymentUrl = o.payment === 'link' ? `${originFrom(c)}/kassa/betala?order=${encodeURIComponent(o.number)}&t=${encodeURIComponent(o.accessToken)}` : null;
+      return c.json({ id: o.id, number: o.number, totalOre: o.totalOre, paymentUrl });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
   app.get('/admin/orders/:id', async (c) => {
     const d = await orderDetail(db, c.req.param('id'));
     if (!d) return c.json({ error: 'Ordern finns inte.' }, 404);
     const { accessToken: _token, ...order } = d.order;
     const [customer] = d.order.customerId ? await db.select().from(s.customers).where(eq(s.customers.id, d.order.customerId)) : [];
-    return c.json({ order: { ...order, state: orderState(order) }, lines: d.lines, events: d.events, customer: customer ?? null, returns: await returnOptions(db, d.order, d.lines), returnReasons: RETURN_REASONS });
+    const [original] = d.order.originalOrderId ? await db.select({ id: s.orders.id, number: s.orders.number }).from(s.orders).where(eq(s.orders.id, d.order.originalOrderId)) : [];
+    // Betallänk för manuella ordrar som väntar på betalning (kan kopieras och skickas till kunden).
+    const paymentUrl = d.order.source === 'manual' && d.order.paymentStatus === 'pending' && d.order.fulfillmentStatus !== 'cancelled' && d.order.accessToken ? `${originFrom(c)}/kassa/betala?order=${encodeURIComponent(d.order.number)}&t=${encodeURIComponent(d.order.accessToken)}` : null;
+    return c.json({ order: { ...order, state: orderState(order) }, lines: d.lines, events: d.events, customer: customer ?? null, original: original ?? null, paymentUrl, returns: await returnOptions(db, d.order, d.lines), returnReasons: RETURN_REASONS });
   });
 
   // ---------------------------------------------------------------- Returer

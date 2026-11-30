@@ -60,6 +60,8 @@ export function canReturn(o: Order) {
 async function refundPayment(order: Order, amountOre: number): Promise<string | null> {
   if (amountOre <= 0) return null;
   if (order.paymentProvider === 'test' || !order.paymentProvider) return `test-refund-${randomBytes(4).toString('hex')}`;
+  // Manuell order som betalats utanför butiken (Swish, faktura …): pengarna betalas tillbaka för hand.
+  if (order.paymentProvider === 'manual') return `manual-refund-${randomBytes(4).toString('hex')}`;
   throw new CheckoutError(`Återbetalning via ${order.paymentProvider} är inte kopplad än.`, 501);
 }
 
