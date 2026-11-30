@@ -4,6 +4,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { originFrom, queueOrderEmail } from '../lib/orderEmails.ts';
+import { queueStoreOrderAlert } from '../lib/orderAlerts.ts';
 import type { Db } from '../db/client.ts';
 import { CheckoutError, createOrder, orderByNumber, orderDetail, payTest, priceCheckout, UNPAID_MINUTES } from '../lib/orders.ts';
 
@@ -100,6 +101,7 @@ export function checkoutRoutes(db: Db) {
     try {
       const o = await payTest(db, c.req.param('number'), body.data.token);
       queueOrderEmail(db, o.id, 'order_confirmation', originFrom(c));
+      queueStoreOrderAlert(db, o.id, originFrom(c));
       return c.json(publicOrder((await orderDetail(db, o.id))!));
     } catch (e) {
       return fail(c, e);

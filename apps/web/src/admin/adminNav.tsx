@@ -19,7 +19,7 @@ const GROUP_ICONS: Record<string, string> = {
 
 type Group = (typeof navGroups)[number];
 
-export function AdminNav({ go, isActive, allowed, testPrefix, label }: { go: (path: string) => void; isActive: (path: string) => boolean; allowed: (path: string) => boolean; testPrefix: string; label: string }) {
+export function AdminNav({ go, isActive, allowed, testPrefix, label, badges = {} }: { go: (path: string) => void; isActive: (path: string) => boolean; allowed: (path: string) => boolean; testPrefix: string; label: string; badges?: Record<string, number> }) {
   // Bara det rollen får se. Grupper utan några tillåtna sidor döljs helt.
   const visible = navGroups.map((g) => ({ ...g, links: g.links.filter((l) => allowed(l.path)) })).filter((g) => g.links.length > 0);
   const settings = visible.find((g) => g.label === 'Inställningar');
@@ -46,6 +46,7 @@ export function AdminNav({ go, isActive, allowed, testPrefix, label }: { go: (pa
             {GROUP_ICONS[g.label] ?? first.icon}
           </span>
           {g.label}
+          {!open && g.links.reduce((n, l) => n + (badges[l.path] ?? 0), 0) > 0 && <span className="admin-nav-badge">{g.links.reduce((n, l) => n + (badges[l.path] ?? 0), 0)}</span>}
           {!single && (
             <span className="admin-nav-chevron" aria-hidden="true">
               {open ? '▾' : '▸'}
@@ -63,6 +64,11 @@ export function AdminNav({ go, isActive, allowed, testPrefix, label }: { go: (pa
                 data-testid={testId(link.path)}
               >
                 {link.label}
+                {(badges[link.path] ?? 0) > 0 && (
+                  <span className="admin-nav-badge" title="Att skicka">
+                    {badges[link.path]}
+                  </span>
+                )}
                 {demoNoteFor(link.path) && <span className="admin-nav-demo" title="Visar exempeldata, sparar inget än">exempel</span>}
               </button>
             ))}

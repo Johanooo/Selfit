@@ -12,6 +12,7 @@ import { originFrom, queueOrderEmail, sendOrderEmail } from '../lib/orderEmails.
 import { addNote, cancelExpired, cancelOrder, CheckoutError, orderDetail, shipOrder } from '../lib/orders.ts';
 import { createReturn, quoteReturn, RETURN_REASONS, returnOptions } from '../lib/returns.ts';
 import { createManualOrder, lastCustomerDetails, priceManual } from '../lib/manualOrders.ts';
+import { loadOrderAlertSettings, orderPulse, saveOrderAlertSettings } from '../lib/orderAlerts.ts';
 import { quoteCart } from './cart.ts';
 import { variantNames } from './adminStock.ts';
 
@@ -60,6 +61,27 @@ export function adminOrderRoutes(db: Db) {
       : [];
     const itemsBy = new Map(items.map((i) => [i.orderId, Number(i.n ?? 0)]));
     return c.json(rows.map((o) => listView(o, itemsBy.get(o.id) ?? 0)));
+  });
+
+  // ---------------------------------------------------------------- Notis om nya ordrar
+
+  /** Admin frågar ofta: hur många att skicka, och vilka ordrar har betalats sedan `since`? */
+  app.get('/admin/orders/pulse', async (c) => {
+    await cancelExpired(db);
+    const since = c.req.query('since');
+    return c.json(await orderPulse(db, since && /^\d{4}-\d{2}-\d{2}T/.test(since) ? since : null));
+  });
+
+  app.get('/admin/order-alerts', async (c) => c.json(await loadOrderAlertSettings(db)));
+  app.put('/admin/order-alerts', async (c) => {
+    const body = z
+      .object({ email: z.boolean(), recipients: z.array(z.string().trim().toLowerCase().email('En e-postadress är inte giltig.')).max(10, 'Högst 10 adresser.') })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: body.error.issues[0]?.message ?? 'Kontrollera fälten.' }, 400);
+    const v = { email: body.data.email, recipients: [...new Set(body.data.recipients)] };
+    await saveOrderAlertSettings(db, v);
+    await logChange(db, { action: 'Inställning ändrad', object: 'Notis om nya ordrar', details: [{ field: 'Mejl till butiken', from: '', to: v.email ? v.recipients.join(', ') || 'företagets e-post' : 'av' }] });
+    return c.json(v);
   });
 
   // ---------------------------------------------------------------- Manuella ordrar

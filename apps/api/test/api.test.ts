@@ -1213,6 +1213,8 @@ describe('mejl till kunden', () => {
   };
 
   beforeAll(async () => {
+    // Mejlet till butiken om nya ordrar testas för sig (längre ner). Här räknas bara kundens mejl.
+    await app.request('/api/admin/order-alerts', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: false, recipients: [] }) });
     server = net.createServer((sock) => {
       let mode: 'cmd' | 'data' = 'cmd';
       let buf = '';
@@ -1763,5 +1765,53 @@ describe('manuella ordrar', () => {
   it('fyller i kundens senaste adress', async () => {
     expect((await send('GET', '/admin/orders/manual/customer?email=TELEFON@example.se')).body).toMatchObject({ firstName: 'Tor', lastName: 'Telefon', address: 'Vägen 2', zip: '70210', city: 'Örebro' });
     expect((await send('GET', '/admin/orders/manual/customer?email=ingen@example.se')).body).toBeNull();
+  });
+});
+
+describe('notis om nya ordrar', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  const customer = { email: 'notis@example.se', phone: '070-1112233', firstName: 'Nora', lastName: 'Notis', address: 'Gatan 3', zip: '12345', city: 'Ort' };
+
+  it('inställningar: mejl till butiken och adresser', async () => {
+    expect((await send('GET', '/admin/order-alerts')).body).toEqual({ email: false, recipients: [] }); // avstängt i mejltesterna ovan
+    expect((await send('PUT', '/admin/order-alerts', { email: true, recipients: ['inte-en-adress'] })).status).toBe(400);
+    expect((await send('PUT', '/admin/order-alerts', { email: true, recipients: ['Butik@Example.se', 'butik@example.se', 'lager@example.se'] })).body).toEqual({ email: true, recipients: ['butik@example.se', 'lager@example.se'] });
+  });
+
+  it('en betald order syns i pulsen och butiken får ett mejl', async () => {
+    const before = (await send('GET', '/admin/orders/pulse')).body;
+    const since = new Date(Date.now() - 1000).toISOString();
+    const [v] = (await send('GET', '/admin/orders/manual/variants')).body.filter((x: any) => x.priceOre > 0 && x.available > 2);
+    const o = (await send('POST', '/checkout', { lines: [{ variantId: v.variantId, quantity: 1 }], customer, acceptTerms: true })).body;
+    expect((await send('GET', `/admin/orders/pulse?since=${since}`)).body.newOrders.find((x: any) => x.number === o.number)).toBeUndefined(); // inte betald än
+    await send('POST', `/orders/${o.number}/pay-test`, { token: o.token });
+    const { flushStoreAlerts } = await import('../src/lib/orderAlerts.ts');
+    await flushStoreAlerts();
+    const p = (await send('GET', `/admin/orders/pulse?since=${since}`)).body;
+    expect(p.toShip).toBe(before.toShip + 1);
+    expect(p.newOrders[0]).toMatchObject({ number: o.number, name: 'Nora Notis', total: o.total });
+    expect(p.latestPaidAt).toBe(p.newOrders[0].paidAt);
+    const id = p.newOrders[0].id;
+    const ev = (await send('GET', `/admin/orders/${id}`)).body.events.find((e: any) => e.type === 'email' && e.data.kind === 'store_alert');
+    expect(ev.data).toMatchObject({ to: 'butik@example.se, lager@example.se', status: 'skipped' });
+    expect((await send('GET', `/admin/orders/pulse?since=${p.latestPaidAt}`)).body.newOrders).toEqual([]);
+  });
+
+  it('ordrar som läggs i Admin ger ingen notis', async () => {
+    const since = (await send('GET', '/admin/orders/pulse')).body.latestPaidAt;
+    const [v] = (await send('GET', '/admin/orders/manual/variants')).body.filter((x: any) => x.priceOre > 0 && x.available > 2);
+    const r = (await send('POST', '/admin/orders/manual', { lines: [{ variantId: v.variantId, quantity: 1 }], customer, payment: 'paid', reason: 'Telefon', notify: false })).body;
+    expect((await send('GET', `/admin/orders/pulse?since=${since}`)).body.newOrders).toEqual([]);
+    expect((await send('GET', `/admin/orders/${r.id}`)).body.events.some((e: any) => e.data?.kind === 'store_alert')).toBe(false);
+  });
+
+  it('mejlet kan stängas av', async () => {
+    await send('PUT', '/admin/order-alerts', { email: false, recipients: [] });
+    const { sendStoreOrderAlert } = await import('../src/lib/orderAlerts.ts');
+    const [o] = await db.select().from(s.orders).where(eq(s.orders.source, 'web')).limit(1);
+    expect(await sendStoreOrderAlert(db, o.id, 'http://x')).toBeNull();
   });
 });

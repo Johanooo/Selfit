@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { ORDERS_CHANGED } from './orderAlerts';
 import { PageHeading, rowLink } from './adminUi';
 
 /**
@@ -103,7 +104,12 @@ export function OverviewView({ go }: { go: (path: string) => void }) {
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
   };
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+    // Nya ordrar: uppdatera siffrorna av sig själva.
+    window.addEventListener(ORDERS_CHANGED, load);
+    return () => window.removeEventListener(ORDERS_CHANGED, load);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const o = data?.orders;
   const s = data?.sales;

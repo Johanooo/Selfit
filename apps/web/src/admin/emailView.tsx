@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { EMAIL_KINDS, PLACEHOLDERS, type EmailKind, type EmailSettings, type EmailTemplate } from '@/data/emails';
 import { PageHeading } from './adminUi';
 import { SaveBar } from './storeSettingsViews';
+import { OrderAlertSettings } from './orderAlerts';
 
 /**
  * Admin → Inställningar → Mejl till kunden: om mejl fungerar, testmejl, mallar och förhandsvisning.
@@ -163,7 +164,8 @@ export function EmailSettingsView() {
 
   return (
     <>
-      <PageHeading kicker="Inställningar" title="Mejl till kunden" description="Mejlen skickas av sig själva när en order betalas, skickas eller avbryts. Här ändrar du texterna och ser hur de ser ut." />
+      <PageHeading kicker="Inställningar" title="Mejl" description="Mejl till kunden skickas av sig själva när en order betalas, skickas, avbryts eller returneras. Här ändrar du texterna och ser hur de ser ut, och väljer vem i butiken som får mejl om nya ordrar." />
+      <OrderAlertSettings />
       {error && (
         <div className="admin-inline-message" role="alert">
           {error}

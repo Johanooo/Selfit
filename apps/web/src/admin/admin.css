@@ -622,6 +622,24 @@
 .admin-root .stock-receipt-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
 .admin-root .stock-receipt-lines td:first-child { width: 45%; }
 .admin-root .stock-receipt-lines .batch-input { max-width: 170px; }
+/* Notis om nya ordrar */
+.admin-root .admin-nav-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 999px; background: #d92d20; color: #fff; font-size: 11px; font-weight: 800; line-height: 1; }
+.admin-root .admin-nav-top .admin-nav-badge { margin-left: 8px; }
+.admin-root .order-bell { position: relative; }
+.admin-root .order-bell-button { display: inline-flex; align-items: center; gap: 6px; }
+.admin-root .order-bell-button .admin-nav-badge { margin-left: 0; }
+.admin-root .order-bell-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 300px; display: grid; gap: var(--space-2); padding: var(--space-3); background: #fff; border: 1px solid var(--c-border-strong); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.14); font-size: var(--fs-xs); white-space: normal; text-align: left; }
+.admin-root .order-bell-panel p { margin: 0; }
+.admin-root .order-bell-panel .admin-btn { justify-self: start; }
+.admin-root .order-toasts { position: fixed; right: 20px; bottom: 20px; z-index: 100; display: grid; gap: 10px; width: min(380px, calc(100vw - 40px)); }
+.admin-root .order-toast { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 14px 16px; background: #fff; border: 1px solid var(--c-border-strong); border-left: 4px solid var(--c-primary); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.16); animation: order-toast-in .25s ease-out; }
+.admin-root .order-toast > div:first-child { display: grid; gap: 2px; font-size: var(--fs-sm); }
+.admin-root .order-toast span { color: var(--c-muted); font-size: var(--fs-xs); }
+.admin-root .order-toast-actions { display: flex; gap: 6px; }
+.admin-root .order-toast-more { justify-self: end; background: #fff; }
+.admin-root .order-alert-settings { display: grid; gap: var(--space-3); }
+.admin-root .order-alert-settings .admin-actions { margin: 0; align-items: center; }
+@keyframes order-toast-in { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
 /* Manuella ordrar */
 .admin-root .manual-customer { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
 .admin-root .manual-customer .span-2 { grid-column: 1 / -1; }

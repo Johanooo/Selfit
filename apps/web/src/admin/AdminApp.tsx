@@ -39,6 +39,7 @@ import { CustomerDetailView2, CustomersListView, OrderDetailView, OrdersListView
 import { BatchesView, CountView, ReceiptsView, StockDetailView, StockListView } from './stockViews';
 import { RedirectsAdminView } from './redirectsView';
 import { ManualOrderView } from './manualOrderView';
+import { OrderAlertBell, OrderAlertToasts, useOrderAlerts } from './orderAlerts';
 import { ReportsView } from './reportsView';
 import { OverviewView } from './overviewView';
 import { EmailSettingsView } from './emailView';
@@ -487,6 +488,9 @@ function AdminWorkspace() {
   const [location, setLocation] = useLocation();
   const search = useSearch();
   const [notice, setNotice] = useState('');
+  // Notis om nya ordrar (bara för roller som får se ordrar).
+  const orderAlerts = useOrderAlerts(auth.can('orders'));
+  const navBadges: Record<string, number> = auth.can('orders') ? { '/admin/order': orderAlerts.toShip } : {};
   const [mobileOpen, setMobileOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   // Sökfältet överst söker bland de riktiga produkterna (inte exempeldatan).
@@ -629,8 +633,8 @@ function AdminWorkspace() {
                 : genericDetail ? readRowDetail(decodeURIComponent(genericDetail[1]))?.title ?? 'Detaljer'
                   : decodeURIComponent(route.split('/').at(-1) ?? 'Detaljer'));
   return <AdminNavigationContext.Provider value={go}><div className="admin-root"><div className="admin-shell">
-    <aside className="admin-sidebar"><div className="admin-brand"><button type="button" className="admin-brand-logo" onClick={() => go('/admin')} aria-label="SELFIT administration, till översikten" data-testid="link-admin-logo"><img src={brandLogoSrc()} alt="" /></button><small>Administration</small></div><AdminNav go={go} isActive={isActive} allowed={allowed} testPrefix="nav" label="Administrationsmeny" /></aside>
-    {mobileOpen && <div id="admin-mobile-navigation" className="admin-sidebar admin-mobile-sidebar"><AdminNav go={go} isActive={isActive} allowed={allowed} testPrefix="mobile-nav" label="Mobilmeny" /></div>}
+    <aside className="admin-sidebar"><div className="admin-brand"><button type="button" className="admin-brand-logo" onClick={() => go('/admin')} aria-label="SELFIT administration, till översikten" data-testid="link-admin-logo"><img src={brandLogoSrc()} alt="" /></button><small>Administration</small></div><AdminNav go={go} isActive={isActive} allowed={allowed} testPrefix="nav" label="Administrationsmeny" badges={navBadges} /></aside>
+    {mobileOpen && <div id="admin-mobile-navigation" className="admin-sidebar admin-mobile-sidebar"><AdminNav go={go} isActive={isActive} allowed={allowed} testPrefix="mobile-nav" label="Mobilmeny" badges={navBadges} /></div>}
     <div className="admin-workspace"><header className="admin-topbar">
       <div className="admin-topbar-left"><Button small className="admin-mobile-menu-button" onClick={() => setMobileOpen(!mobileOpen)} testId="button-mobile-menu" ariaLabel="Visa eller dölj meny" ariaExpanded={mobileOpen} ariaControls={mobileOpen ? 'admin-mobile-navigation' : undefined}>Meny</Button><span>SELFIT · administration</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
       <form className="admin-top-search" role="search" onSubmit={submitGlobalSearch}>
@@ -642,8 +646,9 @@ function AdminWorkspace() {
           {matchingProducts.length === 0 && matchingOrders.length === 0 && <p role="status">Inga produkter matchar sökningen.</p>}
         </div>}
       </form>
-      <div className="admin-topbar-right"><a className="admin-btn small" href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`} target="_blank" rel="noopener" data-testid="link-open-store">Öppna butiken ↗</a><button type="button" className="admin-user" onClick={() => go('/admin/konto')} title="Mitt konto" data-testid="button-my-account"><span className="admin-user-avatar" aria-hidden="true">{auth.user.name.trim().charAt(0).toUpperCase()}</span><span className="admin-user-text"><strong>{auth.user.name}</strong><small>{auth.user.roleName}</small></span></button><button type="button" className="admin-btn small" onClick={() => void auth.logout()} data-testid="button-logout">Logga ut</button></div>
+      <div className="admin-topbar-right">{auth.can('orders') && <OrderAlertBell alerts={orderAlerts} go={go} />}<a className="admin-btn small" href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`} target="_blank" rel="noopener" data-testid="link-open-store">Öppna butiken ↗</a><button type="button" className="admin-user" onClick={() => go('/admin/konto')} title="Mitt konto" data-testid="button-my-account"><span className="admin-user-avatar" aria-hidden="true">{auth.user.name.trim().charAt(0).toUpperCase()}</span><span className="admin-user-text"><strong>{auth.user.name}</strong><small>{auth.user.roleName}</small></span></button><button type="button" className="admin-btn small" onClick={() => void auth.logout()} data-testid="button-logout">Logga ut</button></div>
     </header><main className="admin-content">{detailParent && !route.startsWith('/admin/produkter/') && !route.startsWith('/admin/rabatter/') && !route.startsWith('/admin/kampanjer/') && <div className="admin-detail-navigation"><button type="button" className="admin-btn" onClick={back} data-testid="button-detail-back">← Tillbaka</button><nav aria-label="Brödsmulor"><a href={backPath} onClick={(event) => { event.preventDefault(); back(); }}>{parentLabel}</a><span aria-hidden="true"> / </span><span aria-current="page">{detailLabel}</span></nav></div>}{notice && <div className="admin-inline-message" role="status" data-testid="status-global-notice">{notice}</div>}{demoNoteFor(route) && <DemoBanner note={demoNoteFor(route)!} />}{page}</main></div>
+    {auth.can('orders') && <OrderAlertToasts alerts={orderAlerts} go={go} />}
   </div></div></AdminNavigationContext.Provider>;
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { PageHeading, rowLink } from './adminUi';
+import { ORDERS_CHANGED } from './orderAlerts';
 
 /**
  * Admin → Försäljning → Ordrar och Kunder. Riktiga ordrar från kassan.
@@ -62,14 +63,20 @@ export function OrdersListView({ go }: { go: (path: string) => void }) {
   const [q, setQ] = useState('');
 
   useEffect(() => {
-    call<OrderRow[]>('GET', '/admin/orders')
-      .then((r) => {
-        setRows(r);
-        // Finns inget att skicka: visa alla i stället för en tom lista.
-        if (!wanted && !r.some((o) => o.state === 'to_ship')) setTab('all');
-      })
-      .catch((e: Error) => setError(e.message));
-  }, []);
+    const load = (first: boolean) =>
+      call<OrderRow[]>('GET', '/admin/orders')
+        .then((r) => {
+          setRows(r);
+          // Finns inget att skicka: visa alla i stället för en tom lista.
+          if (first && !wanted && !r.some((o) => o.state === 'to_ship')) setTab('all');
+        })
+        .catch((e: Error) => setError(e.message));
+    void load(true);
+    // Nya ordrar dyker upp av sig själva (se orderAlerts).
+    const reload = () => void load(false);
+    window.addEventListener(ORDERS_CHANGED, reload);
+    return () => window.removeEventListener(ORDERS_CHANGED, reload);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: rows?.length ?? 0 };
