@@ -1815,3 +1815,71 @@ describe('notis om nya ordrar', () => {
     expect(await sendStoreOrderAlert(db, o.id, 'http://x')).toBeNull();
   });
 });
+
+describe('plock och pack', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  const customer = { email: 'plock@example.se', phone: '070-9998877', firstName: 'Per', lastName: 'Plock', address: 'Lagergatan 5', zip: '70210', city: 'Örebro' };
+  const in100 = (() => {
+    const d = new Date();
+    d.setUTCDate(d.getUTCDate() + 100);
+    return d.toISOString().slice(0, 10);
+  })();
+  let V: string, a: any, b: any;
+  const buy = async (qty: number) => {
+    const o = (await send('POST', '/checkout', { lines: [{ variantId: V, quantity: qty }], customer, acceptTerms: true, shippingMethodId: 'ship_hem' })).body;
+    await send('POST', `/orders/${o.number}/pay-test`, { token: o.token });
+    return o;
+  };
+
+  it('fraktbolaget väljs per fraktsätt i Inställningar → Frakt', async () => {
+    const sh = (await get('/settings')).body.shipping;
+    expect(sh.methods.ombud.carrier).toBe('PostNord');
+    const r = await app.request('/api/admin/settings/shipping', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...sh, methods: { ...sh.methods, hem: { ...sh.methods.hem, carrier: 'Budbee' } } }) });
+    expect(r.status).toBe(200);
+    const [m] = await db.select().from(s.shippingMethods).where(eq(s.shippingMethods.id, 'ship_hem'));
+    expect(m.carrier).toBe('Budbee');
+  });
+
+  it('plocklistan visar fullt namn, antal, fraktbolag och vilket parti, men inga priser', async () => {
+    // En vara som inte finns på någon annan order som väntar (äldre ordrar får partiet först).
+    const busy = new Set(((await send('GET', '/admin/stock-pick')).body as any[]).flatMap((o) => o.items.map((i: any) => i.variantId)));
+    const rows = (await send('GET', '/admin/stock')).body.rows.filter((r: any) => r.available >= 10 && r.variantId.startsWith('pwo-plus') && !busy.has(r.variantId) && !['pwo-plus-blueberry-12', 'pwo-plus-mango-passion-6'].includes(r.variantId));
+    V = rows[0].variantId;
+    await send('POST', '/admin/stock/receipts', { warehouseId: 'wh_own', lines: [{ variantId: V, quantity: 3, batch: 'P-A', bestBefore: in100 }] });
+    a = await buy(2);
+    b = await buy(2);
+    const list = (await send('GET', '/admin/stock-pick')).body as any[];
+    const la = list.find((o) => o.number === a.number);
+    const lb = list.find((o) => o.number === b.number);
+    expect(list.indexOf(la)).toBeLessThan(list.indexOf(lb)); // äldst först
+    expect(la).toMatchObject({ name: 'Per Plock', shippingMethod: 'Hemleverans', carrier: 'Budbee', units: 2, address: { street: 'Lagergatan 5', city: 'Örebro' } });
+    expect(la.items[0]).toMatchObject({ variantId: V, quantity: 2, label: expect.stringMatching(/pack/), batches: [{ code: 'P-A', quantity: 2, bestBefore: in100 }] });
+    // Andra ordern får det som är kvar av partiet och resten utan parti.
+    expect(lb.items[0].batches).toEqual([{ code: 'P-A', bestBefore: in100, quantity: 1 }, { code: null, bestBefore: null, quantity: 1 }]);
+    const json = JSON.stringify(la);
+    expect(json).not.toMatch(/totalOre|unitPriceOre|plock@example\.se|paymentStatus/);
+  });
+
+  it('markera som plockad och skicka med kundens fraktbolag', async () => {
+    const idA = (await send('GET', '/admin/stock-pick')).body.find((o: any) => o.number === a.number).id;
+    expect((await send('POST', `/admin/stock-pick/${idA}/picked`, { picked: true })).status).toBe(200);
+    expect((await send('GET', `/admin/stock-pick/${idA}`)).body.status).toBe('picked');
+    const r = await send('POST', `/admin/stock-pick/${idA}/ship`, { trackingNumber: 'BB123' });
+    expect(r.body).toMatchObject({ ok: true, carrier: 'Budbee', trackingNumber: 'BB123' });
+    expect((await send('GET', `/admin/stock-pick/${idA}`)).status).toBe(404);
+    const d = (await send('GET', `/admin/orders/${idA}`)).body;
+    expect(d.order).toMatchObject({ state: 'shipped', carrier: 'Budbee', shippingCarrier: 'Budbee' });
+    expect(d.lines[0].label).toBeTruthy();
+    expect(d.events.map((e: any) => e.type)).toContain('picked');
+  });
+
+  it('rollen Lager får använda plocklistan', async () => {
+    const { permissionsForApi } = await import('../../web/src/data/adminRoles.ts');
+    expect(permissionsForApi('GET', '/api/admin/stock-pick')).toEqual(['stock', 'orders']);
+    expect(permissionsForApi('POST', '/api/admin/stock-pick/or_x/ship')).toEqual(['stock', 'orders']);
+    expect(permissionsForApi('GET', '/api/admin/orders')).toEqual(['orders']);
+  });
+});

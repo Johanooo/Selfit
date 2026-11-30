@@ -20,6 +20,7 @@ const imagePath = (empty: string) =>
 
 const shippingMethod = z.object({
   name: text(60).min(1, 'Varje fraktsätt behöver ett namn.'),
+  carrier: z.string().trim().max(40).default(''),
   text: text(200),
   price: z.number().min(0, 'Priset kan inte vara negativt.').max(1000),
   priceOverFree: z.number().min(0, 'Priset kan inte vara negativt.').max(1000),
@@ -121,7 +122,7 @@ export async function syncShipping(db: Db, value?: ShippingSettings) {
     const m = sh.methods[id];
     await db
       .update(s.shippingMethods)
-      .set({ name: m.name, priceOre: Math.round(m.price * 100), priceOverThresholdOre: Math.round(m.priceOverFree * 100), freeThresholdOre: Math.round(sh.freeFrom * 100), active: m.active })
+      .set({ name: m.name, carrier: m.carrier || null, priceOre: Math.round(m.price * 100), priceOverThresholdOre: Math.round(m.priceOverFree * 100), freeThresholdOre: Math.round(sh.freeFrom * 100), active: m.active })
       .where(eq(s.shippingMethods.id, `ship_${id}`));
   }
 }

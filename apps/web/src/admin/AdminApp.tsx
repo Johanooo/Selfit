@@ -40,13 +40,14 @@ import { BatchesView, CountView, ReceiptsView, StockDetailView, StockListView } 
 import { RedirectsAdminView } from './redirectsView';
 import { ManualOrderView } from './manualOrderView';
 import { OrderAlertBell, OrderAlertToasts, useOrderAlerts } from './orderAlerts';
+import { PickListView, PickOrderView } from './pickPackView';
 import { ReportsView } from './reportsView';
 import { OverviewView } from './overviewView';
 import { EmailSettingsView } from './emailView';
 import { permissionForRoute } from '@/data/adminRoles';
 import { MediaLibraryView } from './mediaLibraryView';
 import { OperationsProvider, useOperations, balance, batchStatus, money } from './operationsModel';
-import { OperationalOrders, OperationalOrderDetail, PickPackView } from './operationsOrders';
+import { OperationalOrders, OperationalOrderDetail } from './operationsOrders';
 import { StockView, PurchasingView, TransfersView, CountsView } from './warehouseViews';
 import { CompanySettingsView, PoliciesSettingsView, ShippingSettingsView } from './storeSettingsViews';
 import { PageEditorView, PagesListView } from './pagesViews';
@@ -489,8 +490,11 @@ function AdminWorkspace() {
   const search = useSearch();
   const [notice, setNotice] = useState('');
   // Notis om nya ordrar (bara för roller som får se ordrar).
-  const orderAlerts = useOrderAlerts(auth.can('orders'));
-  const navBadges: Record<string, number> = auth.can('orders') ? { '/admin/order': orderAlerts.toShip } : {};
+  // Lagret får också notisen. Den som bara har lagerbehörighet skickas till Plock och pack i stället för Ordrar.
+  const alertsOn = auth.can('orders') || auth.can('stock');
+  const orderAlerts = useOrderAlerts(alertsOn);
+  const alertBase = auth.can('orders') ? '/admin/order' : '/admin/plock-pack';
+  const navBadges: Record<string, number> = { ...(auth.can('orders') ? { '/admin/order': orderAlerts.toShip } : {}), ...(auth.can('stock') ? { '/admin/plock-pack': orderAlerts.toShip } : {}) };
   const [mobileOpen, setMobileOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   // Sökfältet överst söker bland de riktiga produkterna (inte exempeldatan).
@@ -598,7 +602,8 @@ function AdminWorkspace() {
   else if (route === '/admin/partier' || detailBatch) page = <BatchesView key={search} go={go} />;
   else if (route === '/admin/flyttar' || detailTransfer) page = <TransfersView key={detailTransfer?.[1] ?? 'list'} id={detailTransfer?.[1]} go={go} notify={notify} />;
   else if (route === '/admin/inventering') page = <CountView go={go} />;
-  else if (route === '/admin/eget-lager' || route === '/admin/plock-pack') page = <PickPackView go={go} notify={notify} />;
+  else if (route === '/admin/eget-lager' || route === '/admin/plock-pack') page = <PickListView go={go} />;
+  else if (route.startsWith('/admin/plock-pack/')) page = <PickOrderView key={route} id={route.slice('/admin/plock-pack/'.length)} go={go} onTitleChange={(value) => setDetailTitles((titles) => (titles[route] === value ? titles : { ...titles, [route]: value }))} />;
   else if (route === '/admin/returer' || detailReturn) page = <ReturnsListView go={go} />;
   else if (route === '/admin/rabatter' || detailDiscount) page = <DiscountsView id={detailDiscount?.[1]} go={go} notify={notify} onTitleChange={(value) => setDetailTitles((titles) => titles[route] === value ? titles : { ...titles, [route]: value })} />;
   else if (route === '/admin/mejlmallar' || detailEmail) page = <EmailSettingsView />;
@@ -646,9 +651,9 @@ function AdminWorkspace() {
           {matchingProducts.length === 0 && matchingOrders.length === 0 && <p role="status">Inga produkter matchar sökningen.</p>}
         </div>}
       </form>
-      <div className="admin-topbar-right">{auth.can('orders') && <OrderAlertBell alerts={orderAlerts} go={go} />}<a className="admin-btn small" href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`} target="_blank" rel="noopener" data-testid="link-open-store">Öppna butiken ↗</a><button type="button" className="admin-user" onClick={() => go('/admin/konto')} title="Mitt konto" data-testid="button-my-account"><span className="admin-user-avatar" aria-hidden="true">{auth.user.name.trim().charAt(0).toUpperCase()}</span><span className="admin-user-text"><strong>{auth.user.name}</strong><small>{auth.user.roleName}</small></span></button><button type="button" className="admin-btn small" onClick={() => void auth.logout()} data-testid="button-logout">Logga ut</button></div>
+      <div className="admin-topbar-right">{alertsOn && <OrderAlertBell alerts={orderAlerts} go={go} base={alertBase} />}<a className="admin-btn small" href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`} target="_blank" rel="noopener" data-testid="link-open-store">Öppna butiken ↗</a><button type="button" className="admin-user" onClick={() => go('/admin/konto')} title="Mitt konto" data-testid="button-my-account"><span className="admin-user-avatar" aria-hidden="true">{auth.user.name.trim().charAt(0).toUpperCase()}</span><span className="admin-user-text"><strong>{auth.user.name}</strong><small>{auth.user.roleName}</small></span></button><button type="button" className="admin-btn small" onClick={() => void auth.logout()} data-testid="button-logout">Logga ut</button></div>
     </header><main className="admin-content">{detailParent && !route.startsWith('/admin/produkter/') && !route.startsWith('/admin/rabatter/') && !route.startsWith('/admin/kampanjer/') && <div className="admin-detail-navigation"><button type="button" className="admin-btn" onClick={back} data-testid="button-detail-back">← Tillbaka</button><nav aria-label="Brödsmulor"><a href={backPath} onClick={(event) => { event.preventDefault(); back(); }}>{parentLabel}</a><span aria-hidden="true"> / </span><span aria-current="page">{detailLabel}</span></nav></div>}{notice && <div className="admin-inline-message" role="status" data-testid="status-global-notice">{notice}</div>}{demoNoteFor(route) && <DemoBanner note={demoNoteFor(route)!} />}{page}</main></div>
-    {auth.can('orders') && <OrderAlertToasts alerts={orderAlerts} go={go} />}
+    {alertsOn && <OrderAlertToasts alerts={orderAlerts} go={go} base={alertBase} />}
   </div></div></AdminNavigationContext.Provider>;
 }
 

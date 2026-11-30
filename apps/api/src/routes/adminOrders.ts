@@ -172,7 +172,10 @@ export function adminOrderRoutes(db: Db) {
     const [original] = d.order.originalOrderId ? await db.select({ id: s.orders.id, number: s.orders.number }).from(s.orders).where(eq(s.orders.id, d.order.originalOrderId)) : [];
     // Betallänk för manuella ordrar som väntar på betalning (kan kopieras och skickas till kunden).
     const paymentUrl = d.order.source === 'manual' && d.order.paymentStatus === 'pending' && d.order.fulfillmentStatus !== 'cancelled' && d.order.accessToken ? `${originFrom(c)}/kassa/betala?order=${encodeURIComponent(d.order.number)}&t=${encodeURIComponent(d.order.accessToken)}` : null;
-    return c.json({ order: { ...order, state: orderState(order) }, lines: d.lines, events: d.events, customer: customer ?? null, original: original ?? null, paymentUrl, returns: await returnOptions(db, d.order, d.lines), returnReasons: RETURN_REASONS });
+    // Smak och förpackning på varje rad, och fraktbolaget för det fraktsätt kunden valde.
+    const labels = new Map((await variantNames(db, d.lines.length ? d.lines.map((l) => l.variantId) : ['-'])).map((n) => [n.id, n.label]));
+    const [method] = d.order.shippingMethodId ? await db.select({ carrier: s.shippingMethods.carrier }).from(s.shippingMethods).where(eq(s.shippingMethods.id, d.order.shippingMethodId)) : [];
+    return c.json({ order: { ...order, state: orderState(order), shippingCarrier: method?.carrier ?? null }, lines: d.lines.map((l) => ({ ...l, label: labels.get(l.variantId) ?? '' })), events: d.events, customer: customer ?? null, original: original ?? null, paymentUrl, returns: await returnOptions(db, d.order, d.lines), returnReasons: RETURN_REASONS });
   });
 
   // ---------------------------------------------------------------- Returer

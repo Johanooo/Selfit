@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { SHIPPING_METHOD_IDS, shippingPrice, type ShippingMethod, type ShippingMethodId, type ShippingSettings } from '@/data/shipping';
+import { CARRIERS, SHIPPING_METHOD_IDS, shippingPrice, type ShippingMethod, type ShippingMethodId, type ShippingSettings } from '@/data/shipping';
 import { TextCheck, useSiteSettings } from './textCheck';
 import {
   defaultSettings,
@@ -397,7 +397,17 @@ export function ShippingSettingsView() {
                 <label className="admin-toggle-row span-2">
                   <input type="checkbox" checked={m.active} onChange={(e) => setMethod(id, { active: e.target.checked })} data-testid={`check-shipping-${id}-active`} /> Visa i kassan
                 </label>
-                <Input id={`shipping-${id}-name`} label="Namn" value={m.name} onChange={(v) => setMethod(id, { name: v })} wide />
+                <Input id={`shipping-${id}-name`} label="Namn" value={m.name} onChange={(v) => setMethod(id, { name: v })} />
+                <label className="admin-field">
+                  Fraktbolag
+                  <select className="admin-control" value={m.carrier} onChange={(e) => setMethod(id, { carrier: e.target.value })} data-testid={`select-shipping-${id}-carrier`}>
+                    <option value="">Välj fraktbolag</option>
+                    {CARRIERS.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                  <span className="admin-field-hint">Ordrar med det här fraktsättet skickas med det här bolaget.</span>
+                </label>
                 <div className="admin-field span-2">
                   <Input id={`shipping-${id}-text`} label="Text i kassan" value={m.text} onChange={(v) => setMethod(id, { text: v })} hint="Skriv {leveranstid} så följer texten Villkor och avgifter." wide />
                   <TextCheck text={m.text} settings={preview} />

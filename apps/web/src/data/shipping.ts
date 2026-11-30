@@ -6,11 +6,16 @@
  */
 
 export const SHIPPING_METHOD_IDS = ['ombud', 'hem'] as const;
+
+/** Fraktbolag att välja mellan (i Admin → Frakt och när en order skickas). */
+export const CARRIERS = ['PostNord', 'DHL', 'Bring', 'Instabox', 'Budbee', 'Schenker', 'Annat'] as const;
 export type ShippingMethodId = (typeof SHIPPING_METHOD_IDS)[number];
 
 export interface ShippingMethod {
   /** T.ex. "Hämta hos ombud". */
   name: string;
+  /** Fraktbolaget som kör paketet, t.ex. "PostNord". Används när ordern skickas. Tomt = inte valt. */
+  carrier: string;
   /** Kort text i kassan. Kan använda fält som {leveranstid}. */
   text: string;
   /** Pris i kronor under gränsen för fri frakt. */
@@ -31,6 +36,7 @@ export const defaultShipping: ShippingSettings = {
   methods: {
     ombud: {
       name: 'Hämta hos ombud',
+      carrier: 'PostNord',
       text: 'PostNord, {leveranstid}. Närmaste ombud väljs utifrån postnummer.',
       price: 49,
       priceOverFree: 0,
@@ -38,6 +44,7 @@ export const defaultShipping: ShippingSettings = {
     },
     hem: {
       name: 'Hemleverans',
+      carrier: '',
       text: 'Kvällsleverans 17–22, {leveranstid}. Du aviseras via sms.',
       price: 79,
       priceOverFree: 39,

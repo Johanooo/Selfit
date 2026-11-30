@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { PageHeading, rowLink } from './adminUi';
 import { ORDERS_CHANGED } from './orderAlerts';
+import { CARRIERS } from '@/data/shipping';
 
 /**
  * Admin → Försäljning → Ordrar och Kunder. Riktiga ordrar från kassan.
@@ -174,6 +175,7 @@ interface Detail {
     phone: string | null;
     shippingAddress: { name: string; street: string; postalCode: string; city: string } | null;
     shippingMethodName: string | null;
+    shippingCarrier: string | null;
     paymentStatus: string;
     paymentProvider: string | null;
     paymentProviderRef: string | null;
@@ -198,7 +200,7 @@ interface Detail {
   };
   original: { id: string; number: string } | null;
   paymentUrl: string | null;
-  lines: { id: string; sku: string; name: string; quantity: number; unitPriceOre: number; discountOre: number; depositOre: number; lineTotalOre: number; vatRateBp: number }[];
+  lines: { id: string; sku: string; name: string; label: string; quantity: number; unitPriceOre: number; discountOre: number; depositOre: number; lineTotalOre: number; vatRateBp: number }[];
   events: { id: string; type: string; data: Record<string, unknown> | null; actor: string; createdAt: string }[];
   customer: { id: string; name: string | null } | null;
   returns: {
@@ -211,13 +213,13 @@ interface Detail {
   returnReasons: string[];
 }
 
-const CARRIERS = ['PostNord', 'DHL', 'Bring', 'Instabox', 'Budbee', 'Annat'];
+
 
 export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (path: string) => void; onTitleChange?: (t: string) => void }) {
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
-  const [ship, setShip] = useState({ carrier: 'PostNord', trackingNumber: '' });
+  const [ship, setShip] = useState({ carrier: '', trackingNumber: '' });
   const [cancelReason, setCancelReason] = useState('');
   const [showCancel, setShowCancel] = useState(false);
   const [note, setNote] = useState('');
@@ -243,6 +245,8 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
     call<Detail>('GET', `/admin/orders/${id}`)
       .then((x) => {
         setD(x);
+        // Fraktbolaget följer det fraktsätt kunden valde.
+        setShip((s) => (s.carrier ? s : { ...s, carrier: x.order.shippingCarrier ?? '' }));
         onTitleChange?.(x.order.number);
       })
       .catch((e: Error) => setError(e.message));
@@ -355,6 +359,7 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
                     <tr key={l.id}>
                       <td>
                         <strong>{l.name}</strong>
+                        {l.label && <span className="order-line-variant"> · {l.label}</span>}
                         <div className="admin-muted">
                           {l.sku} · moms {l.vatRateBp / 100} %{l.depositOre ? ` · pant ${ore(l.depositOre)}` : ''}
                         </div>
@@ -445,6 +450,7 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
                             <tr key={l.id}>
                               <td>
                                 <strong>{l.name}</strong>
+                        {l.label && <span className="order-line-variant"> · {l.label}</span>}
                                 <div className="admin-muted">
                                   {l.sku} · köpt {l.quantity} st{opt?.returned ? `, ${opt.returned} redan returnerad` : ''} · {ore(opt?.unitRefundOre ?? 0)}/st
                                 </div>
@@ -576,13 +582,29 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
               <div className="admin-panel-head">
                 <div>
                   <h2>Skicka</h2>
-                  <p>När paketet är lämnat: fyll i spårningsnumret och markera ordern som skickad. Varorna dras då från saldot.</p>
+                  <p>
+                    Kunden valde <strong>{o.shippingMethodName ?? 'fraktsätt'}</strong>
+                    {o.shippingCarrier ? (
+                      <>
+                        {' '}
+                        som skickas med <strong>{o.shippingCarrier}</strong>
+                      </>
+                    ) : (
+                      ' (inget fraktbolag valt under Inställningar → Frakt)'
+                    )}
+                    . I lagret plockas och skickas ordern under{' '}
+                    <button type="button" className="pf-link" onClick={() => go(`/admin/plock-pack/${o.id}`)}>
+                      Plock och pack
+                    </button>
+                    . Här kan du också markera den som skickad.
+                  </p>
                 </div>
               </div>
               <form className="orders-form" onSubmit={doShip}>
                 <label className="admin-field">
                   Fraktbolag
                   <select className="admin-control" value={ship.carrier} onChange={(e) => setShip({ ...ship, carrier: e.target.value })}>
+                    <option value="">Välj fraktbolag</option>
                     {CARRIERS.map((c) => (
                       <option key={c}>{c}</option>
                     ))}

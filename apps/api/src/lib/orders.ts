@@ -326,6 +326,10 @@ export async function shipOrder(db: Db, id: string, input: { carrier: string; tr
   if (o.fulfillmentStatus !== 'unfulfilled' && o.fulfillmentStatus !== 'picked' && o.fulfillmentStatus !== 'on_hold') throw new CheckoutError('Ordern kan inte skickas i det här läget.', 409);
   const now = new Date().toISOString();
   const actor = actorName();
+  // Fraktbolaget följer det fraktsätt kunden valde, om inget annat skrivs in.
+  const [method] = o.shippingMethodId ? await db.select({ carrier: s.shippingMethods.carrier }).from(s.shippingMethods).where(eq(s.shippingMethods.id, o.shippingMethodId)) : [];
+  const carrier = input.carrier.trim() || method?.carrier || '';
+  input = { ...input, carrier };
   const picked: (BatchPick & { variantId: string })[] = [];
   for (const r of await reservationsOf(db, o.id)) {
     const [lvl] = await db.select().from(s.stockLevels).where(and(eq(s.stockLevels.variantId, r.variantId), eq(s.stockLevels.warehouseId, r.warehouseId)));

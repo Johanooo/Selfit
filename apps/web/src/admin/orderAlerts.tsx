@@ -154,7 +154,7 @@ export function useOrderAlerts(enabled: boolean) {
 export type OrderAlerts = ReturnType<typeof useOrderAlerts>;
 
 /** Rutan nere till höger när en order kommer in. */
-export function OrderAlertToasts({ alerts, go }: { alerts: OrderAlerts; go: (path: string) => void }) {
+export function OrderAlertToasts({ alerts, go, base = '/admin/order' }: { alerts: OrderAlerts; go: (path: string) => void; base?: string }) {
   if (!alerts.alerts.length) return null;
   const shown = alerts.alerts.slice(0, 3);
   return (
@@ -173,7 +173,7 @@ export function OrderAlertToasts({ alerts, go }: { alerts: OrderAlerts; go: (pat
               className="admin-btn small primary"
               onClick={() => {
                 alerts.dismiss(o.id);
-                go(`/admin/order/${o.id}`);
+                go(`${base}/${o.id}`);
               }}
             >
               Öppna
@@ -190,7 +190,7 @@ export function OrderAlertToasts({ alerts, go }: { alerts: OrderAlerts; go: (pat
           className="admin-btn small order-toast-more"
           onClick={() => {
             alerts.dismissAll();
-            go('/admin/order');
+            go(base);
           }}
         >
           + {alerts.alerts.length - 3} till · visa alla att skicka
@@ -201,7 +201,7 @@ export function OrderAlertToasts({ alerts, go }: { alerts: OrderAlerts; go: (pat
 }
 
 /** Klockan i topplisten: antal att skicka, ljud av/på och notiser på datorn. */
-export function OrderAlertBell({ alerts, go }: { alerts: OrderAlerts; go: (path: string) => void }) {
+export function OrderAlertBell({ alerts, go, base = '/admin/order' }: { alerts: OrderAlerts; go: (path: string) => void; base?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -225,7 +225,7 @@ export function OrderAlertBell({ alerts, go }: { alerts: OrderAlerts; go: (path:
             className="admin-btn small"
             onClick={() => {
               setOpen(false);
-              go('/admin/order');
+              go(base);
             }}
           >
             {alerts.toShip === 1 ? '1 order att skicka' : `${alerts.toShip} ordrar att skicka`} →

@@ -622,6 +622,57 @@
 .admin-root .stock-receipt-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
 .admin-root .stock-receipt-lines td:first-child { width: 45%; }
 .admin-root .stock-receipt-lines .batch-input { max-width: 170px; }
+/* Mobil: topplisten får plats (viktigt för plock i lagret) */
+@media (max-width: 640px) {
+  .admin-root .admin-topbar { flex-wrap: wrap; gap: 8px; }
+  .admin-root .admin-topbar-right { flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .admin-root .admin-topbar-right [data-testid="link-open-store"], .admin-root .admin-user-text { display: none; }
+  .admin-root .admin-topbar input[type="search"], .admin-root .admin-topbar .admin-global-search { max-width: 100%; min-width: 0; }
+}
+/* Plock och pack */
+.admin-root .order-line-variant { font-weight: 700; color: var(--c-primary); }
+.admin-root .pick-list { display: grid; gap: var(--space-3); }
+.admin-root .pick-card { display: grid; gap: 8px; width: 100%; padding: var(--space-3) var(--space-4); text-align: left; font: inherit; cursor: pointer; border: 1px solid var(--c-border); }
+.admin-root .pick-card:hover { border-color: var(--c-primary); }
+.admin-root .pick-card.is-picked { background: var(--c-success-soft); }
+.admin-root .pick-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 17px; }
+.admin-root .pick-card-items { display: grid; gap: 2px; font-size: var(--fs-sm); }
+.admin-root .pick-carrier { color: var(--c-text); }
+.admin-root .pick-empty { display: grid; gap: 4px; text-align: center; padding: 40px 16px; font-size: 18px; }
+.admin-root .pick-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .admin-root .pick-grid { grid-template-columns: 1fr; } }
+.admin-root .pick-side { display: grid; gap: 16px; }
+.admin-root .pick-scan { display: grid; gap: 8px; border-bottom: 1px solid var(--c-border); }
+.admin-root .pick-scan .admin-control { font-size: 16px; padding: 12px 14px; }
+.admin-root .pick-scan-msg { margin: 0; padding: 10px 12px; border-radius: 8px; font-weight: 700; }
+.admin-root .pick-scan-msg.ok { background: var(--c-success-soft); color: var(--c-success); }
+.admin-root .pick-scan-msg.bad { background: var(--c-danger-soft); color: var(--c-danger); }
+.admin-root .pick-items { list-style: none; margin: 0; padding: 0; }
+.admin-root .pick-items li { display: flex; gap: 14px; align-items: flex-start; padding: 16px; border-bottom: 1px solid var(--c-border); }
+.admin-root .pick-items li.is-done { background: var(--c-success-soft); }
+.admin-root .pick-items li.is-done .pick-name, .admin-root .pick-items li.is-done .pick-variant { text-decoration: line-through; opacity: .7; }
+.admin-root .pick-check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.admin-root .pick-check input { width: 26px; height: 26px; accent-color: var(--c-success); }
+.admin-root .pick-qty { min-width: 52px; font-size: 26px; font-weight: 900; }
+.admin-root .pick-info { display: grid; gap: 3px; }
+.admin-root .pick-name { font-size: 16px; }
+.admin-root .pick-variant { font-size: 20px; font-weight: 900; color: var(--c-primary); }
+.admin-root .pick-batches { display: grid; gap: 4px; margin-top: 4px; }
+.admin-root .pick-batch { display: inline-block; padding: 4px 8px; border-radius: 6px; background: var(--c-warning-soft); font-size: var(--fs-xs); justify-self: start; }
+.admin-root .pick-batch.bad { background: var(--c-danger-soft); color: var(--c-danger); font-weight: 700; }
+.admin-root .pick-picked { margin: 0; color: var(--c-success); font-weight: 700; }
+.admin-root .pick-carrier-big { margin: 0; font-size: 26px; font-weight: 900; }
+.admin-root .pick-ship { width: 100%; justify-content: center; padding: 14px; font-size: 16px; }
+.print-only { display: none; }
+@media print {
+  .admin-root .admin-sidebar, .admin-root .admin-topbar, .admin-root .admin-detail-navigation, .admin-root .no-print, .admin-root .order-toasts, .admin-root .admin-mobile-sidebar { display: none !important; }
+  .admin-root .admin-shell, .admin-root .admin-workspace, .admin-root .admin-content { display: block !important; padding: 0 !important; margin: 0 !important; background: #fff !important; }
+  .print-only { display: block !important; }
+  .pick-slip { font: 12pt/1.5 Arial, sans-serif; color: #000; }
+  .pick-slip h1 { font-size: 18pt; margin: 0 0 12pt; }
+  .pick-slip table { width: 100%; border-collapse: collapse; margin: 12pt 0; }
+  .pick-slip th, .pick-slip td { border-bottom: 1px solid #999; padding: 6pt 4pt; text-align: left; }
+}
 /* Notis om nya ordrar */
 .admin-root .admin-nav-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-left: auto; padding: 0 6px; border-radius: 999px; background: #d92d20; color: #fff; font-size: 11px; font-weight: 800; line-height: 1; }
 .admin-root .admin-nav-top .admin-nav-badge { margin-left: 8px; }

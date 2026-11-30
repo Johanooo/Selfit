@@ -47,8 +47,6 @@ export function rowLink(open: () => void, label?: string) {
 export const DEMO_ROUTES: { prefix: string; note: string }[] = [
   { prefix: '/admin/lager', note: 'Lagerkopplingen till DSV är inte byggd än.' },
   { prefix: '/admin/flyttar', note: 'Lagerflyttar kommer med lagret (DSV).' },
-  { prefix: '/admin/plock-pack', note: 'Plock och pack kommer med lagret.' },
-  { prefix: '/admin/eget-lager', note: 'Plock och pack kommer med lagret.' },
 ];
 
 export const demoNoteFor = (route: string) => (DEMO_ROUTES.find((d) => route === d.prefix || route.startsWith(`${d.prefix}/`))?.note);
