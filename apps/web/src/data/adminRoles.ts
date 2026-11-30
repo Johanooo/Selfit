@@ -75,7 +75,7 @@ const ROUTES: [string, Permission][] = [
   ['/admin/inkopsordrar', 'stock'],
   ['/admin/inleveranser', 'stock'],
   ['/admin/partier', 'stock'],
-  ['/admin/lager', 'stock'],
+  ['/admin/lager', 'settings'],
   ['/admin/flyttar', 'stock'],
   ['/admin/inventering', 'stock'],
   ['/admin/plock-pack', 'stock'],
@@ -117,6 +117,7 @@ export function permissionsForApi(method: string, path: string): Permission[] | 
   }
   if (is('/admin/tax') || is('/admin/deposits')) return read ? 'any' : ['settings'];
   if (is('/admin/redirects')) return ['settings'];
+  if (is('/admin/integrations')) return ['settings'];
   if (is('/admin/order-alerts')) return read ? ['orders', 'settings'] : ['settings'];
   // Notisen om nya ordrar behövs även i lagret.
   if (is('/admin/orders/pulse')) return ['orders', 'stock'];

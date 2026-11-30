@@ -1883,3 +1883,68 @@ describe('plock och pack', () => {
     expect(permissionsForApi('GET', '/api/admin/orders')).toEqual(['orders']);
   });
 });
+
+describe('koppling till DSV (Ongoing)', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  let server: import('node:http').Server;
+  let base = '';
+  const seen: { url: string; auth: string }[] = [];
+  beforeAll(async () => {
+    const http = await import('node:http');
+    // Låtsas-Ongoing: rätt användare är "selfit" / "hemligt", varuägare 7.
+    server = http.createServer((req, res) => {
+      seen.push({ url: req.url ?? '', auth: req.headers.authorization ?? '' });
+      if (!req.url?.startsWith('/dsv/api/v1/')) return res.writeHead(404).end('Not found');
+      if (req.headers.authorization !== `Basic ${Buffer.from('selfit:hemligt').toString('base64')}`) return res.writeHead(401).end();
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify([{ articleNumber: 'A' }, { articleNumber: 'B' }]));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    base = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+  });
+  afterAll(() => server.close());
+
+  it('visar checklistan och att inget är ifyllt än', async () => {
+    const r = (await send('GET', '/admin/integrations/ongoing')).body;
+    expect(r).toMatchObject({ baseUrl: '', hasPassword: false, warehouse: { name: 'DSV', status: 'paused' } });
+    expect(r.password).toBeUndefined();
+    expect(r.readiness.checks.find((x: any) => x.key === 'credentials').ok).toBe(false);
+    expect(r.readiness.shipping.map((m: any) => m.id)).toEqual(expect.arrayContaining(['ship_ombud', 'ship_hem']));
+    expect((await send('POST', '/admin/integrations/ongoing/test')).body.message).toMatch(/Fyll i/);
+  });
+
+  it('sparar uppgifter utan att visa lösenordet, och testar anslutningen', async () => {
+    expect((await send('PUT', '/admin/integrations/ongoing', { baseUrl: 'ftp://x', username: 'u', goodsOwnerId: 7 })).status).toBe(400);
+    expect((await send('PUT', '/admin/integrations/ongoing', { baseUrl: `${base}/dsv/api/v1/`, username: 'selfit', password: 'fel', goodsOwnerId: 7, transporters: {} })).status).toBe(200);
+    let r = (await send('GET', '/admin/integrations/ongoing')).body;
+    expect(r).toMatchObject({ baseUrl: `${base}/dsv`, username: 'selfit', hasPassword: true, goodsOwnerId: 7 });
+    expect(JSON.stringify(r)).not.toContain('fel"');
+    expect((await send('POST', '/admin/integrations/ongoing/test')).body).toMatchObject({ ok: false, message: expect.stringMatching(/lösenord/) });
+    // Tomt lösenord behåller det sparade. Nytt lösenord gör att testet måste köras igen.
+    await send('PUT', '/admin/integrations/ongoing', { baseUrl: `${base}/dsv`, username: 'selfit', password: 'hemligt', goodsOwnerId: 7 });
+    const ok = (await send('POST', '/admin/integrations/ongoing/test')).body;
+    expect(ok).toMatchObject({ ok: true, articles: 2 });
+    expect(seen.at(-1)).toMatchObject({ url: '/dsv/api/v1/articles?goodsOwnerId=7' });
+    await send('PUT', '/admin/integrations/ongoing', { baseUrl: `${base}/dsv`, username: 'selfit', goodsOwnerId: 7, transporters: { ship_ombud: { transporterCode: 'PLAB', serviceCode: 'P19' } } });
+    r = (await send('GET', '/admin/integrations/ongoing')).body;
+    expect(r.lastTest.ok).toBe(true); // samma uppgifter, testet gäller fortfarande
+    expect(r.readiness.checks.find((x: any) => x.key === 'test').ok).toBe(true);
+    expect(r.readiness.shipping.find((m: any) => m.id === 'ship_ombud')).toMatchObject({ carrier: 'PostNord', transporterCode: 'PLAB', serviceCode: 'P19' });
+    expect((await send('POST', '/admin/integrations/ongoing/test')).body.ok).toBe(true);
+  });
+
+  it('fel adress ger ett begripligt fel', async () => {
+    await send('PUT', '/admin/integrations/ongoing', { baseUrl: `${base}/finns-inte`, username: 'selfit', goodsOwnerId: 7 });
+    expect((await send('POST', '/admin/integrations/ongoing/test')).body).toMatchObject({ ok: false, message: expect.stringMatching(/Adressen hittades inte/) });
+  });
+
+  it('artikelnummer med otillåtna tecken hittas', async () => {
+    const { badArticleNumber, normalizeBaseUrl } = await import('../src/lib/ongoing.ts');
+    expect(badArticleNumber('PWO-PLUS-BLUEBERRY-12')).toBe(false);
+    expect(badArticleNumber('PWO_12')).toBe(true);
+    expect(badArticleNumber('50%')).toBe(true);
+    expect(normalizeBaseUrl('api.ongoingsystems.se/dsv/Service.asmx')).toBe('https://api.ongoingsystems.se/dsv');
+  });
+});

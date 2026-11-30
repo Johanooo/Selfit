@@ -21,6 +21,7 @@ import { adminOrderRoutes } from './routes/adminOrders.ts';
 import { adminStockRoutes } from './routes/adminStock.ts';
 import { redirectRoutes } from './routes/redirects.ts';
 import { pickPackRoutes } from './routes/pickPack.ts';
+import { integrationRoutes } from './routes/integrations.ts';
 import { adminReportRoutes } from './routes/adminReports.ts';
 import { adminOverviewRoutes } from './routes/adminOverview.ts';
 import { emailSettingsRoutes } from './routes/emailSettings.ts';
@@ -63,6 +64,7 @@ export function createApp(db: Db, opts: { adminAuth?: boolean } = {}) {
   app.route('/', adminStockRoutes(db));
   app.route('/', redirectRoutes(db));
   app.route('/', pickPackRoutes(db));
+  app.route('/', integrationRoutes(db));
   app.route('/', adminReportRoutes(db));
   app.route('/', adminOverviewRoutes(db));
   app.route('/', emailSettingsRoutes(db));

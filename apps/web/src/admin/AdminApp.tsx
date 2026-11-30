@@ -41,6 +41,7 @@ import { RedirectsAdminView } from './redirectsView';
 import { ManualOrderView } from './manualOrderView';
 import { OrderAlertBell, OrderAlertToasts, useOrderAlerts } from './orderAlerts';
 import { PickListView, PickOrderView } from './pickPackView';
+import { DsvConnectionView } from './dsvView';
 import { ReportsView } from './reportsView';
 import { OverviewView } from './overviewView';
 import { EmailSettingsView } from './emailView';
@@ -596,7 +597,7 @@ function AdminWorkspace() {
   else if (route === '/admin/media' || detailMedia) page = <MediaLibraryPage />;
   else if (route === '/admin/order') page = <OrdersListView go={go} />;
   else if (detailOrder) page = <OrderDetailView key={detailOrder[1]} id={detailOrder[1]} go={go} onTitleChange={(value) => setDetailTitles((titles) => titles[route] === value ? titles : { ...titles, [route]: value })} />;
-  else if (route === '/admin/lager') page = <Warehouse notify={notify} />;
+  else if (route === '/admin/lager') page = <DsvConnectionView go={go} />;
   else if (route === '/admin/saldo') page = <StockListView go={go} />;
   else if (detailStock) page = <StockDetailView key={detailStock[1]} id={decodeURIComponent(detailStock[1])} go={go} onTitleChange={(value) => setDetailTitles((titles) => titles[route] === value ? titles : { ...titles, [route]: value })} />;
   else if (route === '/admin/partier' || detailBatch) page = <BatchesView key={search} go={go} />;

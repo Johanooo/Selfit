@@ -45,7 +45,6 @@ export function rowLink(open: () => void, label?: string) {
 
 /** Sidor som bara visar exempeldata än. De byggs på riktigt med kassan och lagret. */
 export const DEMO_ROUTES: { prefix: string; note: string }[] = [
-  { prefix: '/admin/lager', note: 'Lagerkopplingen till DSV är inte byggd än.' },
   { prefix: '/admin/flyttar', note: 'Lagerflyttar kommer med lagret (DSV).' },
 ];
 
