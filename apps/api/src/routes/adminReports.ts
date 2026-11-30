@@ -44,8 +44,11 @@ export function adminReportRoutes(db: Db) {
       const d = dayOf(iso);
       return d >= from! && d <= to!;
     };
-    const sold = paid.filter((o) => SOLD.has(o.paymentStatus) && inPeriod(o.paidAt));
-    const refunded = paid.filter((o) => (o.paymentStatus === 'refunded' || o.paymentStatus === 'partially_refunded') && inPeriod(o.cancelledAt));
+    // En order som returnerats är fortfarande en försäljning den dagen den betalades. Återbetalningen räknas för sig, den dagen returen gjordes.
+    const isSale = (o: (typeof paid)[number]) => SOLD.has(o.paymentStatus) || (o.paymentStatus === 'refunded' && o.fulfillmentStatus !== 'cancelled');
+    const sold = paid.filter((o) => isSale(o) && inPeriod(o.paidAt));
+    const cancelledRefunds = paid.filter((o) => o.paymentStatus === 'refunded' && o.fulfillmentStatus === 'cancelled' && inPeriod(o.cancelledAt));
+    const returnRefunds = (await db.select().from(s.returns)).filter((r) => r.refundOre > 0 && inPeriod(r.createdAt));
 
     const lines = sold.length ? await db.select().from(s.orderLines).where(inArray(s.orderLines.orderId, sold.map((o) => o.id))) : [];
     const paidDay = new Map(sold.map((o) => [o.id, dayOf(o.paidAt!)]));
@@ -120,7 +123,7 @@ export function adminReportRoutes(db: Db) {
 
     // ---- Kunder: hur många handlade, och hur många av dem hade handlat förut?
     const firstPaid = new Map<string, string>();
-    for (const o of paid.filter((o) => SOLD.has(o.paymentStatus) || o.paymentStatus === 'refunded')) {
+    for (const o of paid.filter((o) => isSale(o) || o.paymentStatus === 'refunded')) {
       const email = o.email.toLowerCase();
       const d = dayOf(o.paidAt!);
       if (!firstPaid.has(email) || d < firstPaid.get(email)!) firstPaid.set(email, d);
@@ -164,8 +167,8 @@ export function adminReportRoutes(db: Db) {
         deposit: kr(sum(sold, 'depositOre')),
         shipping: kr(sum(sold, 'shippingOre')),
         discounts: kr(sum(sold, 'discountOre')),
-        refunds: kr(refunded.reduce((a, o) => a + o.totalOre, 0)),
-        refundCount: refunded.length,
+        refunds: kr(cancelledRefunds.reduce((a, o) => a + o.totalOre, 0) + returnRefunds.reduce((a, r) => a + r.refundOre, 0)),
+        refundCount: cancelledRefunds.length + returnRefunds.length,
         averageOrder: sold.length ? kr(total / sold.length) : 0,
         units,
         margin: kr(marginOre),

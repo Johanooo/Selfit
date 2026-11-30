@@ -1,8 +1,8 @@
 /**
- * Ordermejl till kunden: orderbekräftelse, skickad och avbruten.
+ * Ordermejl till kunden: orderbekräftelse, skickad, avbruten och retur.
  * Varje försök sparas i orderns historik, så att man i Admin ser om mejlet gick iväg.
  */
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { normalizeEmails, renderEmail, type EmailKind, type EmailOrder, type EmailSettings } from '../../../web/src/data/emails.ts';
 import type { Db } from '../db/client.ts';
@@ -66,7 +66,7 @@ export async function emailOrder(db: Db, orderId: string): Promise<{ order: type
       address: o.shippingAddress ? { name: o.shippingAddress.name, street: o.shippingAddress.street, postalCode: o.shippingAddress.postalCode, city: o.shippingAddress.city } : null,
       carrier: o.carrier,
       trackingNumber: o.trackingNumber,
-      refunded: o.paymentStatus === 'refunded' ? o.totalOre / 100 : 0,
+      refunded: (o.refundedOre || (o.paymentStatus === 'refunded' ? o.totalOre : 0)) / 100,
     },
   };
 }
@@ -79,6 +79,16 @@ export async function sendOrderEmail(db: Db, orderId: string, kind: EmailKind, o
   const found = await emailOrder(db, orderId);
   if (!found) return null;
   const { order, data } = found;
+  if (kind === 'order_returned') {
+    // Returmejlet gäller den senaste returen på ordern.
+    const [ret] = await db.select().from(s.returns).where(eq(s.returns.orderId, order.id)).orderBy(desc(s.returns.createdAt)).limit(1);
+    if (!ret) return { status: 'skipped', reason: 'Ordern har ingen retur.' };
+    const named = new Map(data.lines.map((l, i) => [i, l.name]));
+    const lines = await db.select().from(s.orderLines).where(eq(s.orderLines.orderId, order.id));
+    const nameOf = (lineId: string, fallback: string) => named.get(lines.findIndex((l) => l.id === lineId)) ?? fallback;
+    data.refunded = ret.refundOre / 100;
+    data.returned = { lines: ret.lines.map((l) => ({ name: nameOf(l.orderLineId, l.name), quantity: l.quantity, total: l.refundOre / 100 })) };
+  }
   const orderUrl = order.accessToken ? `${origin}/orderbekraftelse?order=${encodeURIComponent(order.number)}&t=${encodeURIComponent(order.accessToken)}` : null;
   const ctx = await emailContext(db, origin, orderUrl);
   const msg = renderEmail(kind, t, data, ctx);

@@ -1517,3 +1517,87 @@ describe('partier och bäst före', () => {
     expect(await byCode('L-SENT2')).toMatchObject({ quantity: 3, daysLeft: 210 });
   });
 });
+
+describe('returer', () => {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+  };
+  const customer = { email: 'retur@example.se', phone: '070-1234567', firstName: 'Rut', lastName: 'Retur', address: 'Gatan 1', zip: '12345', city: 'Ort' };
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date());
+  let A: string, B: string, id: string, d: any;
+  const onHand = async (v: string) => (await send('GET', '/admin/stock')).body.rows.find((r: any) => r.variantId === v).onHand;
+  const order = async () => (await send('GET', `/admin/orders/${id}`)).body;
+  const line = (v: string) => d.lines.find((l: any) => l.variantId === v);
+  const paid = (l: any) => l.lineTotalOre - l.discountOre + l.depositOre;
+
+  it('bara skickade och betalda ordrar kan returneras', async () => {
+    const rows = (await send('GET', '/admin/stock')).body.rows.filter((r: any) => r.available >= 5 && !['pwo-plus-mango-passion-6', 'pwo-plus-blueberry-12', 'pwo-plus-strawberry-12', 'pwo-plus-blueberry-6'].includes(r.variantId));
+    [A, B] = [rows[0].variantId, rows[1].variantId];
+    const o = (await send('POST', '/checkout', { lines: [{ variantId: A, quantity: 3 }, { variantId: B, quantity: 1 }], customer, acceptTerms: true })).body;
+    id = (await send('GET', '/admin/orders')).body.find((x: any) => x.number === o.number).id;
+    expect((await send('POST', `/admin/orders/${id}/returns`, { lines: [], amountOre: 100, reason: 'Annat' })).status).toBe(409); // inte betald
+    await send('POST', `/orders/${o.number}/pay-test`, { token: o.token });
+    expect((await send('POST', `/admin/orders/${id}/returns`, { lines: [], amountOre: 100, reason: 'Annat' })).status).toBe(409); // inte skickad
+    await send('POST', `/admin/orders/${id}/ship`, { carrier: 'PostNord', trackingNumber: '9' });
+    d = await order();
+    expect(d.returns).toMatchObject({ canReturn: true, remainingOre: d.order.totalOre });
+    expect(d.returnReasons).toContain('Ångrat köp');
+  });
+
+  it('retur av en vara: rätt belopp, tillbaka i lager och delvis återbetald', async () => {
+    const before = await onHand(A);
+    const rBefore = (await send('GET', `/admin/reports?from=${today}&to=${today}`)).body.totals;
+    const q = (await send('POST', `/admin/orders/${id}/returns/quote`, { lines: [{ orderLineId: line(A).id, quantity: 1 }] })).body;
+    expect(q.goodsOre).toBe(Math.round(paid(line(A)) / 3));
+    const r = await send('POST', `/admin/orders/${id}/returns`, { lines: [{ orderLineId: line(A).id, quantity: 1, restock: true }], reason: 'Ångrat köp', comment: 'Oöppnad' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ number: `${d.order.number}-R1`, refundOre: q.goodsOre, paymentStatus: 'partially_refunded' });
+    expect(await onHand(A)).toBe(before + 1);
+    expect((await send('GET', `/admin/stock/${A}`)).body.ledger[0]).toMatchObject({ eventType: 'return', change: 1, reason: `Retur ${d.order.number}-R1`, orderNumber: d.order.number });
+    await flushMail();
+    const o = await order();
+    expect(o.order).toMatchObject({ paymentStatus: 'partially_refunded', refundedOre: q.goodsOre });
+    expect(o.events.find((e: any) => e.type === 'returned').data).toMatchObject({ amountOre: q.goodsOre, items: 1, restocked: 1 });
+    expect(o.events.find((e: any) => e.type === 'email' && e.data.kind === 'order_returned')).toBeTruthy();
+    expect(o.returns.lines.find((l: any) => l.orderLineId === line(A).id)).toMatchObject({ returned: 1, returnable: 2 });
+    const rAfter = (await send('GET', `/admin/reports?from=${today}&to=${today}`)).body.totals;
+    expect(rAfter.refundCount).toBe(rBefore.refundCount + 1);
+    expect(rAfter.orders).toBe(rBefore.orders); // ordern räknas fortfarande som såld
+  });
+
+  it('nekar för många varor och för stort belopp', async () => {
+    expect((await send('POST', `/admin/orders/${id}/returns`, { lines: [{ orderLineId: line(A).id, quantity: 3 }], reason: 'Annat' })).status).toBe(409);
+    expect((await send('POST', `/admin/orders/${id}/returns`, { lines: [], amountOre: d.order.totalOre, reason: 'Annat' })).status).toBe(400);
+    expect((await send('POST', `/admin/orders/${id}/returns`, { lines: [], reason: 'Annat' })).status).toBe(400);
+    expect((await send('POST', `/admin/orders/${id}/returns`, { lines: [{ orderLineId: line(A).id, quantity: 1 }] })).status).toBe(400); // orsak saknas
+  });
+
+  it('del av beloppet utan att lägga tillbaka i lager, sedan resten med frakt', async () => {
+    const stockB = await onHand(B);
+    const r2 = await send('POST', `/admin/orders/${id}/returns`, { lines: [{ orderLineId: line(B).id, quantity: 1, restock: false }], amountOre: 1000, reason: 'Skadad eller trasig' });
+    expect(r2.body.refundOre).toBe(1000);
+    expect(await onHand(B)).toBe(stockB);
+    const r3 = await send('POST', `/admin/orders/${id}/returns`, { lines: [{ orderLineId: line(A).id, quantity: 2, restock: true }], refundShipping: true, reason: 'Ångrat köp' });
+    const firstA = Math.round(paid(line(A)) / 3);
+    expect(r3.body.refundOre).toBe(paid(line(A)) - firstA + d.order.shippingOre); // öresavrundningen går jämnt ut
+    const o = await order();
+    const left = o.order.totalOre - o.order.refundedOre;
+    expect(left).toBe(paid(line(B)) - 1000);
+    const r4 = await send('POST', `/admin/orders/${id}/returns`, { lines: [], amountOre: left, reason: 'Annat', notify: false });
+    expect(r4.body.paymentStatus).toBe('refunded');
+    expect((await order()).order).toMatchObject({ paymentStatus: 'refunded', refundedOre: o.order.totalOre, state: 'shipped' });
+    expect((await send('POST', `/admin/orders/${id}/returns`, { lines: [], amountOre: 1, reason: 'Annat' })).status).toBe(409);
+    const list = (await send('GET', '/admin/returns')).body.filter((r: any) => r.orderId === id);
+    expect(list.map((r: any) => r.number)).toEqual([4, 3, 2, 1].map((n) => `${d.order.number}-R${n}`));
+    expect(list[2]).toMatchObject({ items: 1, restocked: 0, refund: 10, reason: 'Skadad eller trasig' });
+  });
+
+  it('returmejlet visar varorna och beloppet', async () => {
+    const t = (await send('GET', '/admin/email')).body.templates;
+    const p = (await send('POST', '/admin/email/preview', { kind: 'order_returned', template: t.order_returned })).body;
+    expect(p.subject).toContain('retur');
+    expect(p.html).toContain('Betalas tillbaka');
+    expect(p.html).toContain('Varor som kom tillbaka');
+  });
+});

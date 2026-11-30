@@ -360,6 +360,8 @@ export const orders = sqliteTable('orders', {
   carrier: text('carrier'),
   trackingNumber: text('tracking_number'),
   cancelledAt: text('cancelled_at'),
+  /** Hur mycket som har betalats tillbaka totalt (avbruten order eller returer), i öre. */
+  refundedOre: integer('refunded_ore').notNull().default(0),
   createdAt: createdAt(),
 });
 
@@ -387,6 +389,32 @@ export const orderEvents = sqliteTable('order_events', {
   actor: text('actor').notNull(),
   createdAt: createdAt(),
 });
+
+/** En returnerad vara på en retur. refundOre = det som betalas tillbaka för raden (inkl. moms, rabatt och pant). */
+export type ReturnLine = { orderLineId: string; variantId: string; sku: string; name: string; quantity: number; refundOre: number; restock: boolean; warehouseId: string | null };
+
+/** Returer: kunden skickar tillbaka varor från en skickad order och får pengar tillbaka (helt eller delvis). */
+export const returns = sqliteTable(
+  'returns',
+  {
+    id: id(),
+    /** T.ex. "SF-261130-0001-R1". */
+    number: text('number').notNull().unique(),
+    orderId: text('order_id').notNull().references(() => orders.id),
+    lines: json<ReturnLine[]>('lines').notNull(),
+    goodsRefundOre: integer('goods_refund_ore').notNull().default(0),
+    shippingRefundOre: integer('shipping_refund_ore').notNull().default(0),
+    /** Det som faktiskt betalades tillbaka (kan vara mer eller mindre än varor + frakt om det ändrades för hand). */
+    refundOre: integer('refund_ore').notNull().default(0),
+    reason: text('reason').notNull(),
+    comment: text('comment'),
+    /** Betalleverantörens referens för återbetalningen. */
+    refundRef: text('refund_ref'),
+    actor: text('actor').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [index('returns_order_idx').on(t.orderId)],
+);
 
 // ---------- Butiksinställningar ----------
 

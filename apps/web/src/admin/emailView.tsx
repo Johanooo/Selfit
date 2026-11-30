@@ -258,7 +258,7 @@ export function EmailSettingsView() {
                 ))}
               </div>
             </div>
-            <p className="admin-field-hint">Orderns varor, priser, adress{kind === 'order_shipped' ? ', spårningsnummer' : kind === 'order_cancelled' ? ', belopp som betalas tillbaka' : ' och länk till ordern'} läggs till av sig själva.</p>
+            <p className="admin-field-hint">{kind === 'order_returned' ? 'Varorna som kom tillbaka och beloppet som betalas tillbaka' : `Orderns varor, priser, adress${kind === 'order_shipped' ? ', spårningsnummer' : kind === 'order_cancelled' ? ', belopp som betalas tillbaka' : ' och länk till ordern'}`} läggs till av sig själva.</p>
           </div>
         </section>
 

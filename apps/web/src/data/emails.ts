@@ -3,7 +3,7 @@
  * Samma kod används av servern när mejlet skickas och av förhandsvisningen i Admin.
  */
 
-export type EmailKind = 'order_confirmation' | 'order_shipped' | 'order_cancelled';
+export type EmailKind = 'order_confirmation' | 'order_shipped' | 'order_cancelled' | 'order_returned';
 
 export interface EmailTemplate {
   enabled: boolean;
@@ -18,6 +18,7 @@ export const EMAIL_KINDS: { kind: EmailKind; name: string; when: string }[] = [
   { kind: 'order_confirmation', name: 'Orderbekräftelse', when: 'Skickas när kunden har betalat.' },
   { kind: 'order_shipped', name: 'Ordern är skickad', when: 'Skickas när du markerar ordern som skickad. Med spårningslänk om du fyller i spårningsnummer.' },
   { kind: 'order_cancelled', name: 'Ordern är avbruten', when: 'Skickas när du avbryter en order. Visar hur mycket som betalas tillbaka.' },
+  { kind: 'order_returned', name: 'Returen är mottagen', when: 'Skickas när du registrerar en retur på ordern. Visar varorna som kom tillbaka och hur mycket som betalas tillbaka.' },
 ];
 
 export const PLACEHOLDERS: { key: string; label: string }[] = [
@@ -25,7 +26,7 @@ export const PLACEHOLDERS: { key: string; label: string }[] = [
   { key: '{ordernummer}', label: 'Ordernummer' },
   { key: '{butik}', label: 'Butikens namn' },
   { key: '{fraktbolag}', label: 'Fraktbolag (skickad)' },
-  { key: '{belopp}', label: 'Belopp som betalas tillbaka (avbruten)' },
+  { key: '{belopp}', label: 'Belopp som betalas tillbaka (avbruten och retur)' },
 ];
 
 export const defaultEmails: EmailSettings = {
@@ -49,6 +50,13 @@ export const defaultEmails: EmailSettings = {
     heading: 'Din order är avbruten',
     intro: 'Hej {förnamn}! Vi har avbrutit din order {ordernummer}.',
     outro: 'Undrar du något? Svara bara på det här mejlet så hjälper vi dig.',
+  },
+  order_returned: {
+    enabled: true,
+    subject: 'Vi har tagit emot din retur (order {ordernummer})',
+    heading: 'Tack, vi har tagit emot din retur',
+    intro: 'Hej {förnamn}! Vi har tagit emot det du skickade tillbaka från order {ordernummer}.',
+    outro: 'Undrar du något om returen? Svara bara på det här mejlet så hjälper vi dig.',
   },
 };
 
@@ -77,8 +85,10 @@ export interface EmailOrder {
   address: { name: string; street: string; postalCode: string; city: string } | null;
   carrier: string | null;
   trackingNumber: string | null;
-  /** Belopp i kr som betalas tillbaka (avbruten order). */
+  /** Belopp i kr som betalas tillbaka (avbruten order, eller den här returen). */
   refunded: number;
+  /** Varorna som kom tillbaka (returmejlet). */
+  returned?: { lines: { name: string; quantity: number; total: number }[] } | null;
 }
 
 export interface EmailContext {
@@ -134,6 +144,9 @@ export function renderEmail(kind: EmailKind, t: EmailTemplate, o: EmailOrder, ct
   const intro = fill(t.intro, o, ctx);
   const outro = fill(t.outro, o, ctx);
   const track = kind === 'order_shipped' ? trackingUrl(o.carrier, o.trackingNumber) : null;
+  const isReturn = kind === 'order_returned';
+  const shownLines = isReturn ? (o.returned?.lines ?? []) : o.lines;
+  const refundText = (v: number) => (v > 0 ? `Vi betalar tillbaka ${kr(v)}. Pengarna syns på ditt konto inom några bankdagar.` : 'Den här returen ger ingen återbetalning.');
 
   // ---- Texten för mejlprogram som inte visar HTML
   const textLines = [
@@ -143,14 +156,19 @@ export function renderEmail(kind: EmailKind, t: EmailTemplate, o: EmailOrder, ct
     '',
     ...(kind === 'order_shipped' && o.trackingNumber ? [`Spårningsnummer: ${o.carrier ? `${o.carrier} ` : ''}${o.trackingNumber}`, ...(track ? [`Spåra paketet: ${track}`] : []), ''] : []),
     ...(kind === 'order_cancelled' ? [o.refunded > 0 ? `Vi betalar tillbaka ${kr(o.refunded)}. Pengarna syns på ditt konto inom några bankdagar.` : 'Ordern var inte betald, så inga pengar har dragits.', ''] : []),
-    `Order ${o.number}`,
-    ...o.lines.map((l) => `${l.quantity} × ${l.name}  ${kr(l.total)}`),
-    ...(o.discount ? [`Rabatt${o.discountLabel ? ` (${o.discountLabel})` : ''}: −${kr(o.discount)}`] : []),
-    ...(o.deposit ? [`Pant: ${kr(o.deposit)}`] : []),
-    `Frakt${o.shippingMethod ? ` (${o.shippingMethod})` : ''}: ${o.shipping ? kr(o.shipping) : 'Fri frakt'}`,
-    `Totalt: ${kr(o.total)} (varav moms ${kr(o.vat)})`,
-    '',
-    ...(o.address ? ['Leveransadress:', o.address.name, o.address.street, `${o.address.postalCode} ${o.address.city}`, ''] : []),
+    ...(isReturn ? [refundText(o.refunded), ''] : []),
+    isReturn ? `Varor som kom tillbaka (order ${o.number})` : `Order ${o.number}`,
+    ...shownLines.map((l) => `${l.quantity} × ${l.name}${isReturn ? '' : `  ${kr(l.total)}`}`),
+    ...(isReturn
+      ? [`Betalas tillbaka: ${kr(o.refunded)}`, '']
+      : [
+          ...(o.discount ? [`Rabatt${o.discountLabel ? ` (${o.discountLabel})` : ''}: −${kr(o.discount)}`] : []),
+          ...(o.deposit ? [`Pant: ${kr(o.deposit)}`] : []),
+          `Frakt${o.shippingMethod ? ` (${o.shippingMethod})` : ''}: ${o.shipping ? kr(o.shipping) : 'Fri frakt'}`,
+          `Totalt: ${kr(o.total)} (varav moms ${kr(o.vat)})`,
+          '',
+          ...(o.address ? ['Leveransadress:', o.address.name, o.address.street, `${o.address.postalCode} ${o.address.city}`, ''] : []),
+        ]),
     ...(ctx.orderUrl ? [`Se din order: ${ctx.orderUrl}`, ''] : []),
     outro,
     '',
@@ -162,10 +180,10 @@ export function renderEmail(kind: EmailKind, t: EmailTemplate, o: EmailOrder, ct
   // ---- HTML-mejlet (tabeller och stil direkt på elementen, så fungerar det i Outlook och Gmail)
   const row = (label: string, value: string, strong = false) =>
     `<tr><td style="padding:6px 0;font-size:14px;color:${strong ? '#111111' : '#555555'};${strong ? 'font-weight:800;font-size:16px;' : ''}">${label}</td><td align="right" style="padding:6px 0;font-size:14px;color:#111111;${strong ? 'font-weight:800;font-size:16px;' : ''}">${value}</td></tr>`;
-  const lines = o.lines
+  const lines = shownLines
     .map(
       (l) =>
-        `<tr><td style="padding:10px 0;border-bottom:1px solid #eeeeee;font-size:14px;color:#111111"><strong>${l.quantity} ×</strong> ${esc(l.name)}</td><td align="right" style="padding:10px 0;border-bottom:1px solid #eeeeee;font-size:14px;color:#111111;white-space:nowrap">${kr(l.total)}</td></tr>`,
+        `<tr><td style="padding:10px 0;border-bottom:1px solid #eeeeee;font-size:14px;color:#111111"><strong>${l.quantity} ×</strong> ${esc(l.name)}</td><td align="right" style="padding:10px 0;border-bottom:1px solid #eeeeee;font-size:14px;color:#111111;white-space:nowrap">${isReturn ? '' : kr(l.total)}</td></tr>`,
     )
     .join('');
   const box = (inner: string, bg = '#f6f4f9') => `<div style="margin:20px 0;padding:16px 18px;border-radius:10px;background:${bg};font-size:14px;line-height:1.5;color:#333333">${inner}</div>`;
@@ -177,7 +195,9 @@ export function renderEmail(kind: EmailKind, t: EmailTemplate, o: EmailOrder, ct
         : ''
       : kind === 'order_cancelled'
         ? box(o.refunded > 0 ? `Vi betalar tillbaka <strong>${kr(o.refunded)}</strong>. Pengarna syns på ditt konto inom några bankdagar.` : 'Ordern var inte betald, så inga pengar har dragits.')
-        : ctx.orderUrl
+        : isReturn
+          ? box(o.refunded > 0 ? `Vi betalar tillbaka <strong>${kr(o.refunded)}</strong>. Pengarna syns på ditt konto inom några bankdagar.` : 'Den här returen ger ingen återbetalning.')
+          : ctx.orderUrl
           ? button(ctx.orderUrl, 'Visa din order')
           : '';
 
@@ -196,16 +216,16 @@ export function renderEmail(kind: EmailKind, t: EmailTemplate, o: EmailOrder, ct
 <h1 style="margin:0 0 14px;font-size:24px;line-height:1.25;color:#111111">${esc(heading)}</h1>
 ${paragraphs(intro)}
 ${special}
-<div style="margin-top:26px;font-size:12px;color:#666666;text-transform:uppercase;letter-spacing:.05em;font-weight:700">Order ${esc(o.number)}</div>
+<div style="margin-top:26px;font-size:12px;color:#666666;text-transform:uppercase;letter-spacing:.05em;font-weight:700">${isReturn ? `Varor som kom tillbaka · order ${esc(o.number)}` : `Order ${esc(o.number)}`}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px;border-top:1px solid #eeeeee">${lines}</table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px">
-${o.discount ? row(`Rabatt${o.discountLabel ? ` <span style="color:#888888">(${esc(o.discountLabel)})</span>` : ''}`, `−${kr(o.discount)}`) : ''}
+${isReturn ? row('Betalas tillbaka', kr(o.refunded), true) : `${o.discount ? row(`Rabatt${o.discountLabel ? ` <span style="color:#888888">(${esc(o.discountLabel)})</span>` : ''}`, `−${kr(o.discount)}`) : ''}
 ${o.deposit ? row('Pant', kr(o.deposit)) : ''}
 ${row(`Frakt${o.shippingMethod ? ` <span style="color:#888888">(${esc(o.shippingMethod)})</span>` : ''}`, o.shipping ? kr(o.shipping) : 'Fri frakt')}
 ${row('Totalt', kr(o.total), true)}
-<tr><td colspan="2" style="padding:0;font-size:12px;color:#888888">Varav moms ${kr(o.vat)}</td></tr>
+<tr><td colspan="2" style="padding:0;font-size:12px;color:#888888">Varav moms ${kr(o.vat)}</td></tr>`}
 </table>
-${o.address ? `<div style="margin-top:24px;font-size:12px;color:#666666;text-transform:uppercase;letter-spacing:.05em;font-weight:700">Leveransadress</div><p style="margin:6px 0 0;font-size:14px;line-height:1.5;color:#333333">${esc(o.address.name)}<br>${esc(o.address.street)}<br>${esc(o.address.postalCode)} ${esc(o.address.city)}</p>` : ''}
+${o.address && !isReturn ? `<div style="margin-top:24px;font-size:12px;color:#666666;text-transform:uppercase;letter-spacing:.05em;font-weight:700">Leveransadress</div><p style="margin:6px 0 0;font-size:14px;line-height:1.5;color:#333333">${esc(o.address.name)}<br>${esc(o.address.street)}<br>${esc(o.address.postalCode)} ${esc(o.address.city)}</p>` : ''}
 <div style="margin-top:26px;padding-top:20px;border-top:1px solid #eeeeee">${paragraphs(outro)}</div>
 </td></tr>
 <tr><td style="padding:20px 8px;text-align:center;font-size:12px;line-height:1.6;color:#888888">
@@ -241,4 +261,5 @@ export const sampleOrder: EmailOrder = {
   carrier: 'PostNord',
   trackingNumber: '00370712345678901',
   refunded: 615.3,
+  returned: { lines: [{ name: 'PWO+ Pre-workout · Blåbär · 12-pack', quantity: 1, total: 279 }] },
 };

@@ -58,7 +58,7 @@ export function adminOverviewRoutes(db: Db) {
     }
 
     if (allowed('reports')) {
-      const sold = orders.filter((o) => o.paidAt && SOLD.has(o.paymentStatus)).map((o) => ({ o, day: dayOf(o.paidAt!) }));
+      const sold = orders.filter((o) => o.paidAt && (SOLD.has(o.paymentStatus) || (o.paymentStatus === 'refunded' && o.fulfillmentStatus !== 'cancelled'))).map((o) => ({ o, day: dayOf(o.paidAt!) }));
       const between = (from: string, to: string) => {
         const list = sold.filter((x) => x.day >= from && x.day <= to);
         return { sales: kr(list.reduce((a, x) => a + x.o.totalOre, 0)), orders: list.length };

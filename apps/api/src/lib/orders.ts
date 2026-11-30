@@ -309,7 +309,7 @@ export async function cancelOrder(db: Db, id: string, reason: string) {
   const refunded = o.paymentStatus === 'captured';
   await db
     .update(s.orders)
-    .set({ fulfillmentStatus: 'cancelled', paymentStatus: refunded ? 'refunded' : 'cancelled', cancelledAt: new Date().toISOString() })
+    .set({ fulfillmentStatus: 'cancelled', paymentStatus: refunded ? 'refunded' : 'cancelled', cancelledAt: new Date().toISOString(), ...(refunded ? { refundedOre: o.totalOre } : {}) })
     .where(eq(s.orders.id, o.id));
   await event(db, o.id, 'cancelled', { reason, refunded: refunded ? o.totalOre : 0 });
   return { refunded };

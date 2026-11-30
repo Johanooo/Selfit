@@ -622,6 +622,17 @@
 .admin-root .stock-receipt-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
 .admin-root .stock-receipt-lines td:first-child { width: 45%; }
 .admin-root .stock-receipt-lines .batch-input { max-width: 170px; }
+/* Returer */
+.admin-root .return-qty { display: inline-flex; align-items: center; gap: var(--space-2); }
+.admin-root .return-qty .admin-control { width: 80px; }
+.admin-root .return-form { display: grid; gap: var(--space-3); border-top: 1px solid var(--c-border); }
+.admin-root .return-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
+.admin-root .return-amount { margin: 0; padding: var(--space-3); border: 1px solid var(--c-border); border-radius: 10px; display: grid; gap: var(--space-2); }
+.admin-root .return-amount legend { padding: 0 var(--space-1); font-weight: 700; font-size: var(--fs-xs); }
+.admin-root .return-amount .admin-check { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.admin-root .return-amount-input { width: 120px; }
+.admin-root .return-amount p { margin: 0; }
+.admin-root .orders-totals .orders-refunded dd, .admin-root .orders-totals .orders-refunded dt { color: var(--c-danger); font-weight: 700; }
 /* Partier och bäst före */
 .admin-root .batch-alert { color: var(--c-danger); background: var(--c-danger-soft); border-left-color: var(--c-danger); }
 .admin-root .batch-alert strong, .admin-root .batch-alert em { color: inherit; }

@@ -35,8 +35,13 @@ const STATE: Record<State, { label: string; tone: string }> = {
   cancelled: { label: 'Avbruten', tone: 'bad' },
 };
 const PAYMENT: Record<string, string> = { pending: 'Inte betald', captured: 'Betald', refunded: 'Återbetald', cancelled: 'Avbruten', authorized: 'Godkänd', partially_refunded: 'Delvis återbetald', not_required: 'Ingen betalning' };
-const EVENT: Record<string, string> = { created: 'Order lagd', paid: 'Betald', shipped: 'Skickad', cancelled: 'Avbruten', note: 'Anteckning', email: 'Mejl' };
-const EMAIL_NAME: Record<string, string> = { order_confirmation: 'orderbekräftelse', order_shipped: 'skickad-mejl', order_cancelled: 'avbruten-mejl' };
+const EVENT: Record<string, string> = { created: 'Order lagd', paid: 'Betald', shipped: 'Skickad', cancelled: 'Avbruten', note: 'Anteckning', email: 'Mejl', returned: 'Retur' };
+const EMAIL_NAME: Record<string, string> = { order_confirmation: 'orderbekräftelse', order_shipped: 'skickad-mejl', order_cancelled: 'avbruten-mejl', order_returned: 'returmejl' };
+/** "279,50" eller "279.5" kr → öre. Tomt eller fel → null. */
+const toOre = (v: string) => {
+  const n = Number(v.replace(/\s/g, '').replace(',', '.'));
+  return v.trim() && Number.isFinite(n) ? Math.round(n * 100) : null;
+};
 
 const kr = (n: number) => `${new Intl.NumberFormat('sv-SE', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n)} kr`;
 const ore = (n: number) => kr(n / 100);
@@ -169,10 +174,19 @@ interface Detail {
     carrier: string | null;
     trackingNumber: string | null;
     customerId: string | null;
+    refundedOre: number;
   };
   lines: { id: string; sku: string; name: string; quantity: number; unitPriceOre: number; discountOre: number; depositOre: number; lineTotalOre: number; vatRateBp: number }[];
   events: { id: string; type: string; data: Record<string, unknown> | null; actor: string; createdAt: string }[];
   customer: { id: string; name: string | null } | null;
+  returns: {
+    canReturn: boolean;
+    remainingOre: number;
+    shippingLeftOre: number;
+    lines: { orderLineId: string; returned: number; returnable: number; unitRefundOre: number }[];
+    returns: { id: string; number: string; lines: { orderLineId: string; name: string; quantity: number; refundOre: number; restock: boolean }[]; refundOre: number; shippingRefundOre: number; reason: string; comment: string | null; actor: string; createdAt: string }[];
+  };
+  returnReasons: string[];
 }
 
 const CARRIERS = ['PostNord', 'DHL', 'Bring', 'Instabox', 'Budbee', 'Annat'];
@@ -186,6 +200,22 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
   const [showCancel, setShowCancel] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ret, setRet] = useState<{ open: boolean; qty: Record<string, string>; restock: Record<string, boolean>; shipping: boolean; reason: string; comment: string; custom: boolean; amount: string; notify: boolean }>({ open: false, qty: {}, restock: {}, shipping: false, reason: '', comment: '', custom: false, amount: '', notify: true });
+  const [quote, setQuote] = useState<{ goodsOre: number; shippingOre: number; suggestedOre: number } | null>(null);
+  const retLines = Object.entries(ret.qty)
+    .map(([orderLineId, q]) => ({ orderLineId, quantity: Math.max(0, Math.floor(Number(q) || 0)), restock: ret.restock[orderLineId] ?? true }))
+    .filter((l) => l.quantity > 0);
+  const retKey = JSON.stringify([retLines, ret.shipping]);
+  useEffect(() => {
+    if (!ret.open) return;
+    let alive = true;
+    call<{ goodsOre: number; shippingOre: number; suggestedOre: number }>('POST', `/admin/orders/${id}/returns/quote`, { lines: retLines, refundShipping: ret.shipping })
+      .then((q) => alive && setQuote(q))
+      .catch((e: Error) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [retKey, ret.open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = () =>
     call<Detail>('GET', `/admin/orders/${id}`)
@@ -233,8 +263,20 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
   const emailButtons = [
     o.paidAt && { kind: 'order_confirmation', label: 'Orderbekräftelsen' },
     o.shippedAt && { kind: 'order_shipped', label: 'Skickad-mejlet' },
-    o.paymentStatus === 'refunded' && { kind: 'order_cancelled', label: 'Avbruten-mejlet' },
+    o.paymentStatus === 'refunded' && o.state === 'cancelled' && { kind: 'order_cancelled', label: 'Avbruten-mejlet' },
+    d.returns.returns.length > 0 && { kind: 'order_returned', label: 'Returmejlet' },
   ].filter(Boolean) as { kind: string; label: string }[];
+  const amountOre = ret.custom ? toOre(ret.amount) : (quote?.suggestedOre ?? 0);
+  const doReturn = (e: FormEvent) => {
+    e.preventDefault();
+    if (amountOre === null) return setError('Skriv ett belopp i kronor, t.ex. 149 eller 149,50.');
+    void act(async () => {
+      await call('POST', `/admin/orders/${id}/returns`, { lines: retLines, refundShipping: ret.shipping, amountOre, reason: ret.reason, comment: ret.comment, notify: ret.notify });
+      setRet({ open: false, qty: {}, restock: {}, shipping: false, reason: '', comment: '', custom: false, amount: '', notify: true });
+      setQuote(null);
+    }, `Returen är registrerad. ${ore(amountOre)} betalas tillbaka${o.paymentProvider === 'test' ? ' (test)' : ''}.${retLines.some((l) => l.restock) ? ' Varorna är tillbaka i lagret.' : ''}${ret.notify ? ' Kunden får ett mejl.' : ''}`).then(() => window.setTimeout(() => void load(), 2500));
+  };
+  const optOf = (lineId: string) => d.returns.lines.find((x) => x.orderLineId === lineId);
   const doNote = (e: FormEvent) => {
     e.preventDefault();
     void act(async () => {
@@ -294,7 +336,10 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
                           {l.sku} · moms {l.vatRateBp / 100} %{l.depositOre ? ` · pant ${ore(l.depositOre)}` : ''}
                         </div>
                       </td>
-                      <td>{l.quantity}</td>
+                      <td>
+                        {l.quantity}
+                        {(optOf(l.id)?.returned ?? 0) > 0 && <div className="admin-muted">{optOf(l.id)!.returned} returnerad</div>}
+                      </td>
                       <td>{ore(l.unitPriceOre)}</td>
                       <td>
                         {ore(l.lineTotalOre)}
@@ -334,8 +379,174 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
                 <dt>Varav moms</dt>
                 <dd>{ore(o.vatOre)}</dd>
               </div>
+              {o.refundedOre > 0 && (
+                <div className="orders-refunded">
+                  <dt>Återbetalt</dt>
+                  <dd data-testid="text-order-refunded">−{ore(o.refundedOre)}</dd>
+                </div>
+              )}
             </dl>
           </section>
+
+          {(d.returns.canReturn || d.returns.returns.length > 0) && (
+            <section className="admin-panel" data-testid="panel-returns">
+              <div className="admin-panel-head">
+                <div>
+                  <h2>Retur</h2>
+                  <p>När kunden har skickat tillbaka något: välj vad som kom, så betalas pengarna tillbaka. Varor som går att sälja igen läggs tillbaka i lagret.</p>
+                </div>
+                {d.returns.canReturn && !ret.open && (
+                  <button type="button" className="admin-btn" onClick={() => setRet({ ...ret, open: true })} data-testid="button-open-return">
+                    Registrera retur …
+                  </button>
+                )}
+              </div>
+              {ret.open && (
+                <form onSubmit={doReturn} data-testid="form-return">
+                  <div className="admin-table-wrap">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Vara</th>
+                          <th scope="col">Kom tillbaka</th>
+                          <th scope="col">Tillbaka i lager</th>
+                          <th scope="col">Betalas tillbaka</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {d.lines.map((l) => {
+                          const opt = optOf(l.id);
+                          const left = opt?.returnable ?? 0;
+                          const q = Math.min(left, Math.max(0, Math.floor(Number(ret.qty[l.id]) || 0)));
+                          return (
+                            <tr key={l.id}>
+                              <td>
+                                <strong>{l.name}</strong>
+                                <div className="admin-muted">
+                                  {l.sku} · köpt {l.quantity} st{opt?.returned ? `, ${opt.returned} redan returnerad` : ''} · {ore(opt?.unitRefundOre ?? 0)}/st
+                                </div>
+                              </td>
+                              <td>
+                                {left > 0 ? (
+                                  <span className="return-qty">
+                                    <input className="admin-control" type="number" min={0} max={left} value={ret.qty[l.id] ?? ''} placeholder="0" onChange={(e) => setRet({ ...ret, qty: { ...ret.qty, [l.id]: e.target.value } })} aria-label={`Antal tillbaka ${l.name}`} data-testid={`input-return-qty-${l.id}`} />
+                                    <span className="admin-muted">av {left}</span>
+                                  </span>
+                                ) : (
+                                  <span className="admin-muted">Allt returnerat</span>
+                                )}
+                              </td>
+                              <td>
+                                {left > 0 && (
+                                  <label className="admin-check">
+                                    <input type="checkbox" checked={ret.restock[l.id] ?? true} onChange={(e) => setRet({ ...ret, restock: { ...ret.restock, [l.id]: e.target.checked } })} data-testid={`check-return-restock-${l.id}`} /> Ja, kan säljas igen
+                                  </label>
+                                )}
+                              </td>
+                              <td>{q > 0 ? ore((opt?.unitRefundOre ?? 0) * q) : <span className="admin-muted">–</span>}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="admin-panel-body return-form">
+                    {d.returns.shippingLeftOre > 0 && (
+                      <label className="admin-check">
+                        <input type="checkbox" checked={ret.shipping} onChange={(e) => setRet({ ...ret, shipping: e.target.checked })} data-testid="check-return-shipping" /> Betala tillbaka frakten ({ore(d.returns.shippingLeftOre)})
+                      </label>
+                    )}
+                    <div className="return-fields">
+                      <label className="admin-field">
+                        Varför returnerar kunden?
+                        <select className="admin-control" value={ret.reason} onChange={(e) => setRet({ ...ret, reason: e.target.value })} required data-testid="select-return-reason">
+                          <option value="">Välj orsak</option>
+                          {d.returnReasons.map((r) => (
+                            <option key={r}>{r}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="admin-field">
+                        Intern kommentar (valfri)
+                        <input className="admin-control" value={ret.comment} onChange={(e) => setRet({ ...ret, comment: e.target.value })} maxLength={500} placeholder="T.ex. Burken var oöppnad" />
+                      </label>
+                    </div>
+                    <fieldset className="return-amount">
+                      <legend>Belopp att betala tillbaka</legend>
+                      <label className="admin-check">
+                        <input type="radio" name="return-amount" checked={!ret.custom} onChange={() => setRet({ ...ret, custom: false })} /> Uträknat: <strong data-testid="text-return-suggested">{ore(quote?.suggestedOre ?? 0)}</strong>
+                        <span className="admin-muted">
+                          {' '}
+                          (varor {ore(quote?.goodsOre ?? 0)}
+                          {quote?.shippingOre ? ` + frakt ${ore(quote.shippingOre)}` : ''})
+                        </span>
+                      </label>
+                      <label className="admin-check">
+                        <input type="radio" name="return-amount" checked={ret.custom} onChange={() => setRet({ ...ret, custom: true, amount: ret.amount || String((quote?.suggestedOre ?? 0) / 100).replace('.', ',') })} data-testid="radio-return-custom" /> Annat belopp
+                        {ret.custom && <input className="admin-control return-amount-input" inputMode="decimal" value={ret.amount} onChange={(e) => setRet({ ...ret, amount: e.target.value })} aria-label="Belopp i kronor" data-testid="input-return-amount" />}
+                        {ret.custom && <span className="admin-muted">kr</span>}
+                      </label>
+                      <p className="admin-muted">Högst {ore(d.returns.remainingOre)} kan betalas tillbaka på ordern. Du kan också betala tillbaka utan att någon vara kommit tillbaka, t.ex. som kompensation.</p>
+                    </fieldset>
+                    <label className="admin-check">
+                      <input type="checkbox" checked={ret.notify} onChange={(e) => setRet({ ...ret, notify: e.target.checked })} /> Skicka returmejl till kunden
+                    </label>
+                    <div className="admin-actions">
+                      <button type="submit" className="admin-btn primary" disabled={busy || amountOre === null || (!retLines.length && !amountOre)} data-testid="button-save-return">
+                        Registrera retur{amountOre ? ` och betala tillbaka ${ore(amountOre)}` : ''}
+                      </button>
+                      <button type="button" className="admin-btn" onClick={() => setRet({ ...ret, open: false })}>
+                        Avbryt
+                      </button>
+                    </div>
+                    {o.paymentProvider === 'test' && <p className="admin-muted">Testbetalning: inga riktiga pengar betalas tillbaka.</p>}
+                  </div>
+                </form>
+              )}
+              {d.returns.returns.length > 0 && (
+                <div className="admin-table-wrap">
+                  <table className="admin-table" data-testid="table-order-returns">
+                    <thead>
+                      <tr>
+                        <th scope="col">Retur</th>
+                        <th scope="col">Varor</th>
+                        <th scope="col">Orsak</th>
+                        <th scope="col">Tillbaka</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {d.returns.returns.map((r) => (
+                        <tr key={r.id}>
+                          <td>
+                            <strong>{r.number}</strong>
+                            <div className="admin-muted">
+                              {when(r.createdAt)} · {r.actor}
+                            </div>
+                          </td>
+                          <td>
+                            {r.lines.length === 0 && <span className="admin-muted">Bara pengar</span>}
+                            {r.lines.map((l) => (
+                              <div key={l.orderLineId}>
+                                {l.quantity} × {l.name} <span className="admin-muted">{l.restock ? '· i lager' : '· inte i lager'}</span>
+                              </div>
+                            ))}
+                            {r.shippingRefundOre > 0 && <div className="admin-muted">Frakt {ore(r.shippingRefundOre)}</div>}
+                          </td>
+                          <td>
+                            {r.reason}
+                            {r.comment && <div className="admin-muted">{r.comment}</div>}
+                          </td>
+                          <td>
+                            <strong>{ore(r.refundOre)}</strong>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
 
           {o.state === 'to_ship' && (
             <section className="admin-panel">
@@ -380,6 +591,7 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
                     <strong>{e.type === 'email' ? `Mejl: ${EMAIL_NAME[String(e.data?.kind)] ?? String(e.data?.kind ?? '')}` : (EVENT[e.type] ?? e.type)}</strong>
                     {e.type === 'shipped' && e.data?.trackingNumber ? ` · ${String(e.data.carrier ?? '')} ${String(e.data.trackingNumber)}` : ''}
                     {e.type === 'cancelled' && e.data?.reason ? ` · ${String(e.data.reason)}` : ''}
+                    {e.type === 'returned' ? ` ${String(e.data?.number ?? '')} · ${Number(e.data?.items ?? 0)} ${Number(e.data?.items ?? 0) === 1 ? 'vara' : 'varor'} · ${ore(Number(e.data?.amountOre ?? 0))} tillbaka · ${String(e.data?.reason ?? '')}` : ''}
                     {e.type === 'note' && <p>{String(e.data?.text ?? '')}</p>}
                     {e.type === 'email' && (
                       <>
@@ -465,6 +677,7 @@ export function OrderDetailView({ id, go, onTitleChange }: { id: string; go: (pa
               {PAYMENT[o.paymentStatus] ?? o.paymentStatus}
               {o.paidAt ? ` ${when(o.paidAt)}` : ''}
             </p>
+            {o.refundedOre > 0 && <p>Återbetalt: {ore(o.refundedOre)}</p>}
             {o.paymentProvider === 'test' && <p className="admin-muted">Testbetalning, inga pengar har dragits.</p>}
             {o.discountCode && <p className="admin-muted">Rabattkod: {o.discountCode}</p>}
           </section>
@@ -655,6 +868,120 @@ export function CustomerDetailView2({ id, go }: { id: string; go: (path: string)
           </section>
         </aside>
       </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Returer
+
+interface ReturnRow {
+  id: string;
+  number: string;
+  orderId: string;
+  orderNumber: string;
+  name: string;
+  email: string;
+  items: number;
+  restocked: number;
+  lines: { name: string; quantity: number; restock: boolean }[];
+  refund: number;
+  reason: string;
+  comment: string | null;
+  actor: string;
+  createdAt: string;
+}
+
+export function ReturnsListView({ go }: { go: (path: string) => void }) {
+  const [rows, setRows] = useState<ReturnRow[] | null>(null);
+  const [error, setError] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    call<ReturnRow[]>('GET', '/admin/returns')
+      .then(setRows)
+      .catch((e: Error) => setError(e.message));
+  }, []);
+  const term = q.trim().toLowerCase();
+  const shown = (rows ?? []).filter((r) => !term || `${r.number} ${r.orderNumber} ${r.name} ${r.email} ${r.reason}`.toLowerCase().includes(term));
+  const total = shown.reduce((n, r) => n + r.refund, 0);
+  return (
+    <>
+      <PageHeading
+        kicker="Försäljning"
+        title="Returer"
+        description="Allt som kunder har skickat tillbaka och det som betalats tillbaka. En retur registreras på ordern: öppna ordern och tryck på Registrera retur."
+        actions={
+          <button type="button" className="admin-btn" onClick={() => go('/admin/order?flik=shipped')}>
+            Skickade ordrar
+          </button>
+        }
+      />
+      {error && <div className="admin-inline-message" role="alert">{error}</div>}
+      <section className="admin-panel">
+        <div className="orders-toolbar">
+          <input className="admin-control" type="search" placeholder="Sök retur, order, kund eller orsak" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Sök returer" data-testid="input-search-returns" />
+          <span className="admin-muted">{rows ? `${shown.length} ${shown.length === 1 ? 'retur' : 'returer'} · ${kr(total)} tillbaka` : ''}</span>
+        </div>
+        <div className="admin-table-wrap">
+          <table className="admin-table" data-testid="table-returns">
+            <thead>
+              <tr>
+                <th scope="col">Retur</th>
+                <th scope="col">Kund</th>
+                <th scope="col">Varor</th>
+                <th scope="col">Orsak</th>
+                <th scope="col">Tillbaka</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows === null ? (
+                <tr>
+                  <td colSpan={5}>Laddar …</td>
+                </tr>
+              ) : shown.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="admin-muted">
+                    {rows.length === 0 ? 'Inga returer än. Öppna en skickad order och tryck på Registrera retur när kunden skickat tillbaka något.' : 'Ingen retur matchar.'}
+                  </td>
+                </tr>
+              ) : (
+                shown.map((r) => (
+                  <tr key={r.id} {...rowLink(() => go(`/admin/order/${r.orderId}`), `Öppna order ${r.orderNumber}`)} data-testid={`row-return-${r.id}`}>
+                    <td>
+                      <strong>{r.number}</strong>
+                      <div className="admin-muted">
+                        {when(r.createdAt)} · {r.actor}
+                      </div>
+                    </td>
+                    <td>
+                      {r.name || r.email}
+                      <div className="admin-muted">{r.email}</div>
+                    </td>
+                    <td>
+                      {r.lines.length === 0 ? (
+                        <span className="admin-muted">Bara pengar</span>
+                      ) : (
+                        r.lines.map((l, i) => (
+                          <div key={i}>
+                            {l.quantity} × {l.name}
+                          </div>
+                        ))
+                      )}
+                      {r.items > 0 && <div className="admin-muted">{r.restocked === r.items ? 'Tillbaka i lager' : r.restocked ? `${r.restocked} av ${r.items} tillbaka i lager` : 'Inte tillbaka i lager'}</div>}
+                    </td>
+                    <td>
+                      {r.reason}
+                      {r.comment && <div className="admin-muted">{r.comment}</div>}
+                    </td>
+                    <td>
+                      <strong>{kr(r.refund)}</strong>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </>
   );
 }
