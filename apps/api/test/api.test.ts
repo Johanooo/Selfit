@@ -2034,3 +2034,11 @@ describe('påhittad prishistorik', () => {
     await db.delete(s.prices).where(eq(s.prices.id, 'pr_admin'));
   });
 });
+
+describe('svar från API:t sparas aldrig', () => {
+  it('har Cache-Control: no-store, så att rapporter och ordrar alltid är färska', async () => {
+    const res = await app.request('/api/admin/reports');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect((await app.request('/api/settings')).headers.get('cache-control')).toBe('no-store');
+  });
+});

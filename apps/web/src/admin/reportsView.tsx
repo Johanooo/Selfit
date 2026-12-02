@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ORDERS_CHANGED } from './orderAlerts';
 import { PageHeading, rowLink } from './adminUi';
 
 /**
  * Admin → Rapporter: riktiga siffror från ordrarna.
- * "Sålt" = betalda ordrar under perioden som inte har återbetalats.
+ * "Sålt" = betalda ordrar under perioden. Återbetalningar (avbrutna ordrar och returer) räknas för sig.
  */
 
 const api = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/api${path}`;
@@ -68,6 +69,13 @@ const PRESETS: [Preset, string][] = [
   ['year', 'I år'],
   ['custom', 'Välj datum'],
 ];
+/** Månadens namn, t.ex. "december" (0 = den här månaden, -1 = förra). */
+const monthName = (offset: number) => {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + offset);
+  return d.toLocaleDateString('sv-SE', { month: 'long' });
+};
 function rangeFor(preset: Preset): [string, string] {
   const now = new Date();
   const t = ymd(now);
@@ -138,20 +146,40 @@ export function ReportsView({ go }: { go: (path: string) => void }) {
   const [error, setError] = useState('');
   const [sort, setSort] = useState<'units' | 'revenue' | 'margin'>('units');
 
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [tick, setTick] = useState(0);
+  const refresh = () => setTick((n) => n + 1);
+
   useEffect(() => {
     let alive = true;
     setError('');
-    fetch(api(`/admin/reports?from=${from}&to=${to}`))
+    fetch(api(`/admin/reports?from=${from}&to=${to}`), { cache: 'no-store' })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Rapporten kunde inte hämtas.');
-        if (alive) setReport(data as Report);
+        if (alive) {
+          setReport(data as Report);
+          setUpdatedAt(new Date());
+        }
       })
       .catch((e: Error) => alive && setError(e.message));
     return () => {
       alive = false;
     };
-  }, [from, to]);
+  }, [from, to, tick]);
+
+  // Uppdatera av sig själv: när en ny order kommit, när man kommer tillbaka till fliken, och varannan minut.
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && refresh();
+    window.addEventListener(ORDERS_CHANGED, refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(refresh, 120_000);
+    return () => {
+      window.removeEventListener(ORDERS_CHANGED, refresh);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+    };
+  }, []);
 
   const products = useMemo(
     () => [...(report?.products ?? [])].sort((a, b) => (sort === 'margin' ? (b.margin ?? -Infinity) - (a.margin ?? -Infinity) : b[sort] - a[sort])),
@@ -185,11 +213,16 @@ export function ReportsView({ go }: { go: (path: string) => void }) {
       <PageHeading
         kicker="Analys"
         title="Rapporter"
-        description="Försäljning, vinst, rabatter, kunder och lager. Räknas på betalda ordrar som inte har återbetalats."
+        description={`Försäljning, vinst, rabatter, kunder och lager. Räknas på betalda ordrar, och återbetalningar visas för sig. Uppdateras av sig själv när nya ordrar kommer in.${updatedAt ? ` Senast uppdaterad ${updatedAt.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}.` : ''}`}
         actions={
-          <button type="button" className="admin-btn primary" onClick={exportCsv} disabled={!report?.products.length} data-testid="button-export-report-csv">
-            Exportera CSV
-          </button>
+          <>
+            <button type="button" className="admin-btn" onClick={refresh} data-testid="button-refresh-report">
+              Uppdatera
+            </button>
+            <button type="button" className="admin-btn primary" onClick={exportCsv} disabled={!report?.products.length} data-testid="button-export-report-csv">
+              Exportera CSV
+            </button>
+          </>
         }
       />
       <section className="admin-panel">
@@ -200,6 +233,7 @@ export function ReportsView({ go }: { go: (path: string) => void }) {
               {PRESETS.map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
+                  {value === 'month' || value === 'lastMonth' ? ` (${monthName(value === 'month' ? 0 : -1)})` : ''}
                 </option>
               ))}
             </select>

@@ -40,6 +40,12 @@ import { syncVatClasses } from './routes/adminProducts.ts';
 export function createApp(db: Db, opts: { adminAuth?: boolean } = {}) {
   const app = new Hono().basePath('/api');
   if (process.env.NODE_ENV !== 'test') app.use(logger());
+  // Svar från API:t får aldrig sparas (varken av webbläsaren eller av en cache hos webbhotellet),
+  // annars kan t.ex. rapporter och ordrar visa gamla siffror.
+  app.use('*', async (c, next) => {
+    await next();
+    if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
+  });
   if (opts.adminAuth !== false) app.use('/admin/*', requireAdmin(db));
   /** Visar att servern lever och sedan när databasen funnits (för att se att den överlever uppdateringar). */
   app.get('/health', async (c) => {
