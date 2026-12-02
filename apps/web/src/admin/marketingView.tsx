@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SOCIAL_NETWORKS, type MarketingSettings } from '@/data/marketing';
+import { SOCIAL_ICONS, SOCIAL_NETWORKS, type MarketingSettings } from '@/data/marketing';
 import { PageHeading } from './adminUi';
 import { MediaPicker } from './mediaViews';
 import { SaveBar, useSettingsForm } from './storeSettingsViews';
@@ -8,6 +8,13 @@ import { SaveBar, useSettingsForm } from './storeSettingsViews';
  * Admin → Inställningar → SEO och sociala medier: titel och beskrivning för startsidan, delningsbild,
  * länkar till sociala medier, Search Console, Google Analytics och Meta Pixel.
  */
+/** Kopplingarna i panelen "Google och Meta". */
+const TRACKERS = [
+  { key: 'googleVerification', label: 'Google Search Console', short: 'SC', badge: 'google', placeholder: '<meta name="google-site-verification" content="…" />', testId: 'input-google-verification', hint: 'Search Console: Lägg till egendom → Webbadressprefix → Verifiera med HTML-tagg. Klistra in hela taggen.' },
+  { key: 'googleAnalyticsId', label: 'Google Analytics 4', short: 'GA', badge: 'analytics', placeholder: 'G-ABC123XYZ', testId: 'input-ga-id', hint: 'Google Analytics: Administratör → Dataströmmar → välj webbplatsen → Mät-ID.' },
+  { key: 'metaPixelId', label: 'Meta Pixel', short: 'M', badge: 'meta', placeholder: '1234567890123456', testId: 'input-meta-pixel', hint: 'Meta Business: Händelsehanteraren → Datakällor → välj pixeln. ID:t står under namnet.' },
+] as const;
+
 export function MarketingSettingsView() {
   const f = useSettingsForm('marketing');
   const m = f.value as MarketingSettings;
@@ -91,14 +98,29 @@ export function MarketingSettingsView() {
                 <p>Länkarna visas som ikoner i sidfoten, och Google får veta att kontona hör till butiken. Lämna tomt för de ni inte har.</p>
               </div>
             </div>
-            <div className="admin-panel-body seo-social">
-              {SOCIAL_NETWORKS.map((n) => (
-                <label key={n.key} className="admin-field">
-                  {n.label}
-                  <input className="admin-control" value={m.social[n.key]} onChange={(e) => f.set('social', { ...m.social, [n.key]: e.target.value })} placeholder={n.example} data-testid={`input-social-${n.key}`} />
-                  {social(n.label) && <span className="admin-field-error">{social(n.label)}</span>}
-                </label>
-              ))}
+            <div className="admin-panel-body flush seo-rows">
+              {SOCIAL_NETWORKS.map((n) => {
+                const value = m.social[n.key];
+                return (
+                  <div key={n.key} className="seo-row">
+                    <div className="seo-row-label">
+                      <span className={`seo-badge seo-badge--${n.key}`} aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                          <path d={SOCIAL_ICONS[n.key]} />
+                        </svg>
+                      </span>
+                      <div>
+                        <label htmlFor={`social-${n.key}`}>{n.label}</label>
+                        <small>{value ? 'Visas i sidfoten' : 'Inte ifylld – visas inte'}</small>
+                      </div>
+                    </div>
+                    <div className="seo-row-input">
+                      <input id={`social-${n.key}`} className="admin-control" value={value} onChange={(e) => f.set('social', { ...m.social, [n.key]: e.target.value })} placeholder={n.example} data-testid={`input-social-${n.key}`} />
+                      {social(n.label) && <span className="admin-field-error">{social(n.label)}</span>}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </section>
 
@@ -112,25 +134,26 @@ export function MarketingSettingsView() {
                 </p>
               </div>
             </div>
-            <div className="admin-panel-body seo-social">
-              <label className="admin-field">
-                Google Search Console (verifieringskod)
-                <input className="admin-control" value={m.googleVerification} onChange={(e) => f.set('googleVerification', e.target.value)} placeholder='<meta name="google-site-verification" content="…" />' data-testid="input-google-verification" />
-                <span className="admin-field-hint">I Search Console: Lägg till egendom → Webbadressprefix → Verifiera med HTML-tagg.</span>
-                {field('googleVerification') && <span className="admin-field-error">{field('googleVerification')}</span>}
-              </label>
-              <label className="admin-field">
-                Google Analytics 4 (Mät-ID)
-                <input className="admin-control" value={m.googleAnalyticsId} onChange={(e) => f.set('googleAnalyticsId', e.target.value)} placeholder="G-ABC123XYZ" data-testid="input-ga-id" />
-                <span className="admin-field-hint">I Google Analytics: Administratör → Dataströmmar → välj webbplatsen → Mät-ID.</span>
-                {field('googleAnalyticsId') && <span className="admin-field-error">{field('googleAnalyticsId')}</span>}
-              </label>
-              <label className="admin-field">
-                Meta Pixel (Pixel-ID)
-                <input className="admin-control" value={m.metaPixelId} onChange={(e) => f.set('metaPixelId', e.target.value)} placeholder="1234567890123456" data-testid="input-meta-pixel" />
-                <span className="admin-field-hint">I Meta Business: Händelsehanteraren → Datakällor → välj pixeln → ID står under namnet.</span>
-                {field('metaPixelId') && <span className="admin-field-error">{field('metaPixelId')}</span>}
-              </label>
+            <div className="admin-panel-body flush seo-rows">
+              {TRACKERS.map((tr) => {
+                const value = m[tr.key];
+                return (
+                  <div key={tr.key} className="seo-row">
+                    <div className="seo-row-label">
+                      <span className={`seo-badge seo-badge--${tr.badge}`} aria-hidden="true">{tr.short}</span>
+                      <div>
+                        <label htmlFor={`tracker-${tr.key}`}>{tr.label}</label>
+                        <small className={value ? 'seo-status-on' : undefined}>{value ? '● Kopplad' : 'Inte kopplad'}</small>
+                      </div>
+                    </div>
+                    <div className="seo-row-input">
+                      <input id={`tracker-${tr.key}`} className="admin-control" value={value} onChange={(e) => f.set(tr.key, e.target.value)} placeholder={tr.placeholder} data-testid={tr.testId} spellCheck={false} />
+                      <span className="admin-field-hint">{tr.hint}</span>
+                      {field(tr.key) && <span className="admin-field-error">{field(tr.key)}</span>}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </section>
 

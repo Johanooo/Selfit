@@ -633,7 +633,25 @@
 .admin-root .seo-form { display: grid; gap: var(--space-3); }
 .admin-root .seo-serp { margin: 0; }
 .admin-root .seo-social { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-3); }
-.admin-root .seo-social > .admin-field { align-content: start; }
+.admin-root .admin-panel-body.seo-rows > * + * { margin-top: 0; }
+.admin-root .seo-row { display: grid; grid-template-columns: minmax(220px, 280px) 1fr; gap: var(--space-4); align-items: start; padding: 14px var(--space-4); }
+.admin-root .seo-row + .seo-row { border-top: 1px solid var(--c-border); }
+.admin-root .seo-row-label { display: flex; gap: 12px; align-items: center; min-height: 40px; }
+.admin-root .seo-row-label > div { display: grid; gap: 1px; }
+.admin-root .seo-row-label label { font-weight: 700; font-size: var(--fs-sm); color: var(--c-text, inherit); }
+.admin-root .seo-row-label small { color: var(--c-muted); font-size: var(--fs-xs); }
+.admin-root .seo-row-label small.seo-status-on { color: #1a7f37; font-weight: 650; }
+.admin-root .seo-row-input { display: grid; gap: 6px; min-width: 0; }
+.admin-root .seo-row-input .admin-control { width: 100%; }
+.admin-root .seo-badge { flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .02em; }
+.admin-root .seo-badge--instagram { background: linear-gradient(135deg, #f58529, #dd2a7b 55%, #8134af); }
+.admin-root .seo-badge--facebook { background: #1877f2; }
+.admin-root .seo-badge--tiktok { background: #111; }
+.admin-root .seo-badge--youtube { background: #e62117; }
+.admin-root .seo-badge--google { background: #4285f4; }
+.admin-root .seo-badge--analytics { background: #e37400; }
+.admin-root .seo-badge--meta { background: #0866ff; }
+@media (max-width: 760px) { .admin-root .seo-row { grid-template-columns: 1fr; gap: 8px; } }
 .admin-root .seo-share-card { display: grid; border: 1px solid var(--c-border); border-radius: 10px; overflow: hidden; background: #f0f2f5; max-width: 420px; }
 .admin-root .seo-share-card img, .admin-root .seo-share-empty { width: 100%; aspect-ratio: 1.91 / 1; object-fit: cover; background: #ddd; display: grid; place-items: center; color: var(--c-muted); font-size: var(--fs-xs); }
 .admin-root .seo-share-card > div { display: grid; gap: 2px; padding: 10px 12px; font-family: Arial, sans-serif; }
