@@ -34,6 +34,8 @@ import * as s from './db/schema.ts';
 import { cleanSeedPriceHistory, isEmpty, seed } from './db/seed.ts';
 import { findDir, here } from './lib/paths.ts';
 import { redirectMiddleware } from './lib/redirects.ts';
+import { applyMeta, pageMeta, robotsTxt, sitemapEntries, sitemapXml } from './lib/seo.ts';
+import { originFrom } from './lib/orderEmails.ts';
 
 const db = createDb();
 await runMigrations(db);
@@ -107,6 +109,10 @@ if (webDir) {
     else if (!path.startsWith('/api/')) c.header('Cache-Control', 'no-cache');
   });
 
+  // robots.txt och sitemap.xml skapas av servern (före de vanliga filerna), så att de alltid är aktuella.
+  root.get('/robots.txt', (c) => c.text(robotsTxt(originFrom(c), Boolean(password)), 200, { 'Cache-Control': 'public, max-age=3600' }));
+  root.get('/sitemap.xml', async (c) => c.body(sitemapXml(originFrom(c), await sitemapEntries(db)), 200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }));
+
   const statics = serveStatic({ root: relative(process.cwd(), webDir) });
   // "/" hanteras nedan (med förladdad toppbild), allt annat som filer om de finns.
   root.use('*', (c, next) => (c.req.path === '/' || c.req.path === '/index.html' ? next() : statics(c, next)));
@@ -130,7 +136,10 @@ if (webDir) {
         `<link rel="icon" type="${iconType(brand.favicon)}" href="${iconHref}" />${brand.favicon.endsWith('.svg') ? '' : `\n    <link rel="apple-touch-icon" href="${iconHref}" />`}`, // iPhone kan inte använda SVG som hemskärmsikon
       );
     const taxonomyTag = `<script id="taxonomy-data" type="application/json">${taxonomyJson}</script>\n  <script id="shipping-data" type="application/json">${shippingJson}</script>\n  <script id="branding-data" type="application/json">${brandingJson}</script>`;
-    if (c.req.path.startsWith('/admin')) return c.html(withIcon(html).replace('</head>', `${taxonomyTag}\n  </head>`));
+    if (c.req.path.startsWith('/admin')) return c.html(withIcon(html).replace(/<meta name="robots"[^>]*>/, '<meta name="robots" content="noindex, nofollow" />').replace('</head>', `${taxonomyTag}\n  </head>`));
+    // Rätt titel, beskrivning, delningsbild och strukturerad data för just den här sidan (för Google och delade länkar).
+    const origin = originFrom(c);
+    const meta = await pageMeta(db, c.req.path, origin, settings);
     const json = JSON.stringify(await buildStorefrontProducts(db)).replace(/</g, '\\u003c');
     // Varumärkenas namn och beskrivning från Admin, för varumärkessidorna.
     const brandRows = await db.select({ slug: s.brands.slug, name: s.brands.name, intro: s.brands.intro }).from(s.brands);
@@ -138,7 +147,7 @@ if (webDir) {
     // Kampanjer som pågår (banner och kampanjsida).
     const campaignJson = JSON.stringify(await publicCampaigns(db, today())).replace(/</g, '\\u003c');
     return c.html(
-      withIcon(html).replace(
+      applyMeta(withIcon(html), meta, origin, settings).replace(
         '</head>',
         `<script id="catalog-data" type="application/json">${json}</script>\n  <script id="brand-data" type="application/json">${brandJson}</script>\n  <script id="campaign-data" type="application/json">${campaignJson}</script>\n  ${taxonomyTag}\n  </head>`,
       ),

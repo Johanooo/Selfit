@@ -9,6 +9,7 @@ import { readJSON, writeJSON } from '@/lib/storage';
 import { ProductImage } from '@/components/art/ProductImage';
 import { FreeShippingProgress, TotalsList } from '@/components/OrderSummary';
 import { usePageMeta } from '@/hooks/use-page-meta';
+import { trackBeginCheckout } from '@/lib/analytics';
 import { getCategory } from '@/data/categories';
 import { computeTotals, type DeliveryMethod } from '@/lib/cart-math';
 import { activeShippingMethods, shipping, shippingPrice } from '@/data/shipping';
@@ -68,6 +69,14 @@ export default function CheckoutPage() {
   }, [method]);
   const totals = computeTotals(lines, discounts, method);
   const afterDiscount = totals.subtotal - totals.discount;
+  // "Påbörjat kassan" till Google/Meta (bara om kunden godkänt cookies), en gång per besök i kassan.
+  const checkoutTracked = useRef(false);
+  useEffect(() => {
+    if (!ready || checkoutTracked.current || !lines.length) return;
+    checkoutTracked.current = true;
+    trackBeginCheckout(totals.total, lines.map((l) => ({ id: l.variant.id, name: l.product.name, price: l.variant.price, quantity: l.qty })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, lines.length]);
   const priceText = (id: DeliveryMethod) => {
     const price = id === method ? totals.shipping : shippingPrice(id, afterDiscount);
     return price === 0 ? 'Fri' : kr(price);

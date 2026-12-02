@@ -7,6 +7,7 @@ import { CartStorageWarning } from './CartStorageWarning';
 import { CartDrawer } from './CartDrawer';
 import { CheckoutHeader } from './CheckoutHeader';
 import { CartDrawerProvider } from '@/state/cartDrawer';
+import { Analytics } from '@/components/Analytics';
 
 export function Layout({ children }: { children: ReactNode }) {
   const [location] = useLocation();
@@ -29,6 +30,7 @@ export function Layout({ children }: { children: ReactNode }) {
         {!isCheckout && <Footer />}
         {!isCheckout && <CartDrawer />}
         <CookieConsent />
+        <Analytics />
       </div>
     </CartDrawerProvider>
   );

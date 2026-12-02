@@ -281,3 +281,9 @@
 /* Listsidorna använder hela bredden, som övriga sidor. Formulär (pf-grid) behåller en läsbar bredd. */
 .admin-root .pf { max-width: none; margin: 0; }
 .admin-root .pf > .pf-grid, .admin-root .pf > .pf-top { max-width: 1120px; }
+
+/* Förhandsvisning i Google */
+.admin-root .pf-serp { display: grid; gap: 2px; margin: 8px 0 14px; padding: 12px 14px; border: 1px solid var(--c-border); border-radius: 10px; background: #fff; font-family: Arial, sans-serif; }
+.admin-root .pf-serp-url { font-size: 12px; color: #4d5156; }
+.admin-root .pf-serp-title { font-size: 18px; color: #1a0dab; line-height: 1.3; }
+.admin-root .pf-serp-desc { font-size: 13px; color: #4d5156; line-height: 1.45; }

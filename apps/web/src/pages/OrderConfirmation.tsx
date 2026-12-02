@@ -3,6 +3,8 @@ import { Check } from 'lucide-react';
 import { usePageMeta } from '@/hooks/use-page-meta';
 import { kr } from '@/lib/format';
 import { useSettings } from '@/state/settings';
+import { useEffect } from 'react';
+import { trackPurchase } from '@/lib/analytics';
 import { OrderMissing, useOrderFromLink } from './Payment';
 
 /** Orderbekräftelsen. Hämtar ordern från servern med länken (ordernummer och hemlig nyckel). */
@@ -10,6 +12,13 @@ export default function OrderConfirmationPage() {
   const { policies } = useSettings();
   usePageMeta('Orderbekräftelse', 'Tack för din beställning hos SELFIT.');
   const { number, token, order, error, loaded } = useOrderFromLink();
+
+  // Köpet till Google/Meta (bara om kunden godkänt cookies). Vänta lite så att verktygen hinner laddas.
+  useEffect(() => {
+    if (!order || order.paymentStatus !== 'captured') return;
+    const t = window.setTimeout(() => trackPurchase(order.number, order.total, order.lines.map((l) => ({ id: l.variantId, name: l.name, price: l.quantity ? l.total / l.quantity : l.total, quantity: l.quantity }))), 1500);
+    return () => window.clearTimeout(t);
+  }, [order]);
 
   if (!loaded) return <div className="container page" aria-busy="true" />;
   if (!order) return <OrderMissing text={error || undefined} />;

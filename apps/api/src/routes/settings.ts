@@ -5,6 +5,7 @@ import { defaultSettings, type SiteSettings } from '../../../web/src/data/siteDe
 import { defaultHome, defaultNavigation } from '../../../web/src/data/homeDefaults.ts';
 import { normalizeShipping, replaceShipping, SHIPPING_METHOD_IDS, type ShippingSettings } from '../../../web/src/data/shipping.ts';
 import { normalizeBranding } from '../../../web/src/data/branding.ts';
+import { cleanGaId, cleanPixelId, cleanVerification, normalizeMarketing, SOCIAL_NETWORKS } from '../../../web/src/data/marketing.ts';
 import type { Db } from '../db/client.ts';
 import * as s from '../db/schema.ts';
 import { diff, logChange } from '../lib/audit.ts';
@@ -112,6 +113,38 @@ export const settingsSchemas = {
     footerLogo: z.enum(['white', 'original']),
     favicon: imagePath('Välj en favicon.'),
   }),
+  marketing: z.object({
+    seoTitle: text(70).min(1, 'Skriv en titel för startsidan.'),
+    seoDescription: text(300).min(1, 'Skriv en beskrivning för startsidan.'),
+    shareImage: z.string().trim().refine((v) => v === '' || /^\/(images|uploads)\/[\w./-]+\.(png|webp|jpe?g)$/i.test(v), 'Delningsbilden ska vara en JPG, PNG eller WebP från mediebiblioteket.'),
+    social: z.object(
+      Object.fromEntries(
+        SOCIAL_NETWORKS.map((n) => [
+          n.key,
+          z
+            .string()
+            .trim()
+            .max(300)
+            .refine((v) => v === '' || new RegExp(`^https://([a-z0-9-]+\\.)?${n.host.replace('.', '\\.')}/`, 'i').test(v), `Länken till ${n.label} ska börja med https:// och gå till ${n.host}, t.ex. ${n.example}`),
+        ]),
+      ) as unknown as Record<(typeof SOCIAL_NETWORKS)[number]['key'], z.ZodType<string>>,
+    ),
+    googleVerification: z
+      .string()
+      .max(500)
+      .transform(cleanVerification)
+      .refine((v) => v === '' || /^[\w-]{10,100}$/.test(v), 'Koden från Search Console ser inte rätt ut. Klistra in hela meta-taggen eller bara koden.'),
+    googleAnalyticsId: z
+      .string()
+      .max(5000)
+      .transform(cleanGaId)
+      .refine((v) => v === '' || /^G-[A-Z0-9]{4,15}$/.test(v), 'Mät-ID:t från Google Analytics börjar med G-, t.ex. G-ABC123XYZ.'),
+    metaPixelId: z
+      .string()
+      .max(5000)
+      .transform(cleanPixelId)
+      .refine((v) => v === '' || /^\d{8,20}$/.test(v), 'Pixel-ID:t från Meta är bara siffror, t.ex. 1234567890123456.'),
+  }),
 } as const;
 
 /** Fraktsätten i databasen (används av serverns kassa) hålls i takt med inställningarna. */
@@ -140,6 +173,7 @@ export async function readSettings(db: Db): Promise<SiteSettings> {
     navigation: { ...defaultNavigation, ...(byKey.navigation ?? {}) },
     shipping: normalizeShipping(byKey.shipping),
     branding: normalizeBranding(byKey.branding),
+    marketing: normalizeMarketing(byKey.marketing),
   };
 }
 
@@ -158,7 +192,7 @@ export function settingsRoutes(db: Db) {
       const fields = Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0] ?? ''), i.message]));
       // Fel som gäller hela formuläret (t.ex. inget fraktsätt på) visas som huvudmeddelande.
       const first = parsed.error.issues[0];
-      if (key === 'shipping' && first) return c.json({ error: first.message, fields }, 400);
+      if ((key === 'shipping' || key === 'marketing') && first) return c.json({ error: first.message, fields }, 400);
       return c.json({ error: 'Kontrollera fälten.', fields }, 400);
     }
     const before = (await readSettings(db))[key] as unknown as Record<string, unknown>;
@@ -170,8 +204,8 @@ export function settingsRoutes(db: Db) {
     if (key === 'shipping') await syncShipping(db, normalizeShipping(parsed.data));
     const changes = diff(before, parsed.data as Record<string, unknown>);
     if (changes.length) {
-      const names: Record<Key, string> = { company: 'Företagsuppgifter', policies: 'Villkor och avgifter', home: 'Startsida', navigation: 'Topprad och meny', shipping: 'Frakt', branding: 'Logga och favicon' };
-      const labels: Record<string, string> = { hero: 'Startbild', quickLinks: 'Snabblänkar', sections: 'Ordning på startsidan', rows: 'Produktrader', categoriesTitle: 'Rubrik för kategorier', services: 'Fördelar', instagram: 'Instagram', tiles: 'Bildrutor', topbar: 'Topprad', menuLinks: 'Menylänkar', freeFrom: 'Fri frakt från (kr)', methods: 'Fraktsätt', logo: 'Logga', logoWidth: 'Loggans bredd (px)', footerLogo: 'Logga i sidfoten', favicon: 'Favicon' };
+      const names: Record<Key, string> = { company: 'Företagsuppgifter', policies: 'Villkor och avgifter', home: 'Startsida', navigation: 'Topprad och meny', shipping: 'Frakt', branding: 'Logga och favicon', marketing: 'SEO och sociala medier' };
+      const labels: Record<string, string> = { hero: 'Startbild', quickLinks: 'Snabblänkar', sections: 'Ordning på startsidan', rows: 'Produktrader', categoriesTitle: 'Rubrik för kategorier', services: 'Fördelar', instagram: 'Instagram', tiles: 'Bildrutor', topbar: 'Topprad', menuLinks: 'Menylänkar', freeFrom: 'Fri frakt från (kr)', methods: 'Fraktsätt', logo: 'Logga', logoWidth: 'Loggans bredd (px)', footerLogo: 'Logga i sidfoten', favicon: 'Favicon', seoTitle: 'Titel för startsidan', seoDescription: 'Beskrivning för startsidan', shareImage: 'Delningsbild', social: 'Sociala medier', googleVerification: 'Search Console-kod', googleAnalyticsId: 'Google Analytics', metaPixelId: 'Meta Pixel' };
       // Listor och block loggas som "ändrad" i stället för hela innehållet, så att loggen går att läsa.
       const readable = changes.map((ch) =>
         typeof ch.from === 'object' || typeof ch.to === 'object' ? { field: labels[ch.field] ?? ch.field, from: 'tidigare version', to: 'ny version' } : ch,

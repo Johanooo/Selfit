@@ -1719,3 +1719,27 @@
 .app-shell .campaign-banner--home .container { padding-block: 12px; }
 .app-shell .campaign-banner--home .campaign-banner-link { font-size: 1rem; }
 .app-shell .buy-price-tag { margin-right: 8px; vertical-align: middle; }
+
+/* Sociala medier i sidfoten */
+.footer-social {
+  list-style: none;
+  display: flex;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.footer-social a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  opacity: 0.8;
+  transition: opacity 0.15s;
+}
+.footer-social a:hover,
+.footer-social a:focus-visible {
+  opacity: 1;
+}

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { resolveLines, type CartLine, type DiscountInput, type ResolvedLine } from '@/lib/cart-math';
 import type { DiscountRule } from '@/lib/discounts';
 import { findVariant } from '@/data/products';
+import { trackAddToCart } from '@/lib/analytics';
 import { isBuyable } from '@/lib/format';
 import { readJSON, writeJSON } from '@/lib/storage';
 
@@ -104,6 +105,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
     noticeId.current += 1;
     setLastAdded({ id: noticeId.current, variantId, qty });
+    trackAddToCart({ id: variantId, name: hit.product.name, price: hit.variant.price, quantity: qty });
     return true;
   }, []);
 

@@ -50,6 +50,9 @@ export const productInput = z.object({
   productType: z.string().trim().min(1).refine((v) => Boolean(getProductType(v)), 'Välj en produkttyp som finns.'),
   subcategory: z.string().trim().default(''),
   tagline: z.string().trim().max(200).default(''),
+  /** Egen titel och beskrivning i Google och när länken delas. Tomt = skapas av namnet och texten. */
+  seoTitle: z.string().trim().max(70, 'Titeln för Google kan vara högst 70 tecken.').default(''),
+  seoDescription: z.string().trim().max(300).default(''),
   description: z.string().max(20000).default(''),
   usage: z.string().max(5000).default(''),
   ingredients: z.string().max(10000).default(''),
@@ -205,6 +208,8 @@ async function readProduct(db: Db, id: string) {
     productType: f.productType as ProductInput['productType'],
     subcategory,
     tagline: f.tagline ?? '',
+    seoTitle: f.seoTitle ?? '',
+    seoDescription: f.seoDescription ?? '',
     description: (f.description ?? []).join('\n\n'),
     usage: f.usage ?? '',
     ingredients: f.ingredients ?? '',
@@ -271,6 +276,8 @@ async function writeProduct(db: Db, input: ProductInput, existingId?: string) {
     brandId,
     productType: input.productType,
     tagline: input.tagline,
+    seoTitle: input.seoTitle || null,
+    seoDescription: input.seoDescription || null,
     // HTML från textredigeraren sparas som ett stycke. Äldre text delas vid tomma rader.
     description: /^\s*</.test(input.description) ? [input.description.trim()] : input.description.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
     usage: input.usage,

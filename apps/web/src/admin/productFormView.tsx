@@ -58,6 +58,8 @@ interface Form {
   productType: ProductType;
   subcategory: string;
   tagline: string;
+  seoTitle: string;
+  seoDescription: string;
   description: string;
   usage: string;
   ingredients: string;
@@ -85,6 +87,8 @@ const emptyForm = (): Form => ({
   productType: 'kosttillskott',
   subcategory: '',
   tagline: '',
+  seoTitle: '',
+  seoDescription: '',
   description: '',
   usage: '',
   ingredients: '',
@@ -847,6 +851,32 @@ export function ProductFormView({ id, go, onTitleChange }: { id?: string; go: (p
                 </div>
               </>
             )}
+          </Card>
+
+          <Card title="Sökmotorer och delning">
+            {(() => {
+              const plainDesc = (form.tagline ? `${form.tagline}. ` : '') + form.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+              const autoDesc = plainDesc.length > 160 ? `${plainDesc.slice(0, 157).replace(/\s+\S*$/, '')}…` : plainDesc;
+              const shownTitle = `${form.seoTitle || form.name || 'Produktens namn'} | SELFIT`;
+              const shownDesc = form.seoDescription || autoDesc || 'Skriv en beskrivning av produkten.';
+              return (
+                <>
+                  <p className="pf-help">Så här kan produkten visas i Google och när någon delar länken. Lämna fälten tomma, så används produktens namn och text.</p>
+                  <div className="pf-serp" data-testid="preview-serp">
+                    <span className="pf-serp-url">selfit.se › produkt › {form.slug || 'produktens-namn'}</span>
+                    <span className="pf-serp-title">{shownTitle}</span>
+                    <span className="pf-serp-desc">{shownDesc.length > 160 ? `${shownDesc.slice(0, 157)}…` : shownDesc}</span>
+                  </div>
+                  <Field id="p-seo-title" label={`Titel i Google (${(form.seoTitle || form.name).length + 9} av ca 60 tecken)`} help="Tomt = produktens namn. Bra: namn + det viktigaste, t.ex. PWO+ Pre-workout med 300 mg koffein.">
+                    <input id="p-seo-title" className="pf-input" value={form.seoTitle} maxLength={70} onChange={(e) => set('seoTitle', e.target.value)} placeholder={form.name} data-testid="input-product-seo-title" />
+                  </Field>
+                  <Field id="p-seo-desc" label={`Beskrivning i Google (${(form.seoDescription || autoDesc).length} av ca 155 tecken)`} help="Tomt = den korta texten och början av beskrivningen.">
+                    <textarea id="p-seo-desc" className="pf-input" rows={3} value={form.seoDescription} maxLength={300} onChange={(e) => set('seoDescription', e.target.value)} placeholder={autoDesc} data-testid="input-product-seo-description" />
+                  </Field>
+                  <p className="pf-help">Bilden som visas när länken delas är produktens första bild.</p>
+                </>
+              );
+            })()}
           </Card>
         </div>
 

@@ -19,6 +19,8 @@ import { campaignPrice, lineFor, withCampaigns } from '../../web/src/data/campai
 import { quoteCart } from '../src/routes/cart.ts';
 import { Hono } from 'hono';
 import { siteLock } from '../src/lib/siteLock.ts';
+import { applyMeta, pageMeta, robotsTxt, sitemapEntries, sitemapXml } from '../src/lib/seo.ts';
+import { readSettings } from '../src/routes/settings.ts';
 
 let db: Db;
 let app: ReturnType<typeof createApp>;
@@ -2040,5 +2042,97 @@ describe('svar från API:t sparas aldrig', () => {
     const res = await app.request('/api/admin/reports');
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect((await app.request('/api/settings')).headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+
+describe('SEO och sociala medier', () => {
+  const ORIGIN = 'https://selfit.test';
+  const putMarketing = async (patch: Record<string, unknown>) => {
+    const { body } = await get('/settings');
+    return app.request('/api/admin/settings/marketing', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...body.marketing, ...patch }),
+    });
+  };
+
+  it('plockar ut ID:n när hela koden klistras in', async () => {
+    const res = await putMarketing({
+      googleAnalyticsId: "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF\"></script><script>gtag('config', 'G-AB12CD34EF');</script>",
+      metaPixelId: "<script>!function(f,b,e,v,n,t,s){}(window);fbq('init', '123456789012345');fbq('track','PageView');</script>",
+      googleVerification: '<meta name="google-site-verification" content="abcDEF123_ghiJKL456-mno" />',
+      social: { instagram: 'https://www.instagram.com/selfit', facebook: '', tiktok: '', youtube: '' },
+    });
+    expect(res.status).toBe(200);
+    const { body } = await get('/settings');
+    expect(body.marketing.googleAnalyticsId).toBe('G-AB12CD34EF');
+    expect(body.marketing.metaPixelId).toBe('123456789012345');
+    expect(body.marketing.googleVerification).toBe('abcDEF123_ghiJKL456-mno');
+  });
+
+  it('nekar en länk som inte går till rätt sajt', async () => {
+    const res = await putMarketing({ social: { instagram: 'https://example.com/selfit', facebook: '', tiktok: '', youtube: '' } });
+    expect(res.status).toBe(400);
+    const err = (await res.json()) as any;
+    expect(err.fields.social).toBeTruthy();
+  });
+
+  it('nekar ett felaktigt Analytics-ID', async () => {
+    const res = await putMarketing({ googleAnalyticsId: 'UA-1234' });
+    expect(res.status).toBe(400);
+  });
+
+  it('startsidan beskriver företaget med länkar till sociala medier', async () => {
+    const settings = await readSettings(db);
+    const meta = await pageMeta(db, '/', ORIGIN, settings);
+    const org = meta.jsonLd.find((j: any) => j['@type'] === 'Organization') as any;
+    expect(org.sameAs).toContain('https://www.instagram.com/selfit');
+    expect(meta.noindex).toBeFalsy();
+  });
+
+  it('produktsidor får titel, pris och strukturerad data', async () => {
+    const [fam] = await db.select().from(s.productFamilies).where(eq(s.productFamilies.status, 'published')).limit(1);
+    const settings = await readSettings(db);
+    const meta = await pageMeta(db, `/produkt/${fam.slug}`, ORIGIN, settings);
+    expect(meta.title).toContain(fam.name);
+    expect(meta.canonical).toBe(`/produkt/${fam.slug}`);
+    expect(meta.type).toBe('product');
+    const product = meta.jsonLd.find((j: any) => j['@type'] === 'Product') as any;
+    expect(product.offers.length).toBeGreaterThan(0);
+    expect(product.offers[0].priceCurrency).toBe('SEK');
+    expect(product.offers[0].price).toMatch(/^\d+\.\d{2}$/);
+
+    await db.update(s.productFamilies).set({ seoTitle: 'Egen titel för Google' }).where(eq(s.productFamilies.id, fam.id));
+    const custom = await pageMeta(db, `/produkt/${fam.slug}`, ORIGIN, settings);
+    expect(custom.title).toContain('Egen titel för Google');
+    await db.update(s.productFamilies).set({ seoTitle: null }).where(eq(s.productFamilies.id, fam.id));
+
+    const html = applyMeta('<html><head><title>Gammal</title><meta name="description" content="x"></head><body></body></html>', meta, ORIGIN, settings);
+    expect(html).not.toContain('<title>Gammal</title>');
+    expect(html.match(/<title>/g)?.length).toBe(1);
+    expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/produkt/${fam.slug}"`);
+    expect(html).toContain('og:image');
+    expect(html).toContain('application/ld+json');
+    expect(html).toContain('google-site-verification');
+  });
+
+  it('kassan och okända produkter visas inte i Google', async () => {
+    const settings = await readSettings(db);
+    expect((await pageMeta(db, '/kassa', ORIGIN, settings)).noindex).toBe(true);
+    expect((await pageMeta(db, '/produkt/finns-inte-alls', ORIGIN, settings)).noindex).toBe(true);
+  });
+
+  it('sitemap har produkter men inte kassan', async () => {
+    const xml = sitemapXml(ORIGIN, await sitemapEntries(db));
+    expect(xml).toContain(`${ORIGIN}/produkt/`);
+    expect(xml).not.toContain('/kassa');
+  });
+
+  it('robots.txt stänger allt när sajten är låst', () => {
+    expect(robotsTxt(ORIGIN, true)).toMatch(/Disallow: \/\s*$/m);
+    const open = robotsTxt(ORIGIN, false);
+    expect(open).toContain('Disallow: /admin');
+    expect(open).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
   });
 });

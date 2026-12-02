@@ -42,6 +42,7 @@ import { ManualOrderView } from './manualOrderView';
 import { OrderAlertBell, OrderAlertToasts, useOrderAlerts } from './orderAlerts';
 import { PickListView, PickOrderView } from './pickPackView';
 import { DsvConnectionView } from './dsvView';
+import { MarketingSettingsView } from './marketingView';
 import { ReportsView } from './reportsView';
 import { OverviewView } from './overviewView';
 import { EmailSettingsView } from './emailView';
@@ -474,6 +475,7 @@ function Discounts({ notify }: { notify: (s: string) => void }) {
 function Settings({ section, notify }: { notify: (s: string) => void; section?: string; go: (path: string) => void }) {
   if (section === 'roller') return <UsersView />;
   if (section === 'frakt') return <ShippingSettingsView />;
+  if (section === 'seo') return <MarketingSettingsView />;
   return <><Heading kicker="Inställningar" title="Moms och pant" description="Momssatser per produkttyp och pantbelopp. Ändras från ett datum, så att gamla ordrar behåller sina belopp." /><TaxSettingsView /></>;
 }
 
