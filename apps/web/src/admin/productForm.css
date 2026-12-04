@@ -287,3 +287,21 @@
 .admin-root .pf-serp-url { font-size: 12px; color: #4d5156; }
 .admin-root .pf-serp-title { font-size: 18px; color: #1a0dab; line-height: 1.3; }
 .admin-root .pf-serp-desc { font-size: 13px; color: #4d5156; line-height: 1.45; }
+
+/* Rekommendationer (Passar bra med, Liknande produkter, Mer från varumärket) */
+.admin-root .pf-recs-block { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--c-border); }
+.admin-root .pf-recs-title { margin: 0; font-size: var(--fs-sm); font-weight: 700; }
+.admin-root .pf-recs-mode { display: grid; gap: 6px; }
+.admin-root .pf-recs { display: grid; gap: 8px; }
+.admin-root .pf-recs-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: recs; }
+.admin-root .pf-recs-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--c-border); border-radius: 8px; font-size: var(--fs-xs); counter-increment: recs; }
+.admin-root .pf-recs-name::before { content: counter(recs) '. '; color: var(--c-muted); }
+.admin-root .pf-recs-name small { color: var(--c-muted); font-weight: 400; }
+.admin-root .pf-recs-actions { display: flex; gap: 12px; flex-shrink: 0; }
+.admin-root .pf-recs-actions .pf-link:disabled { color: var(--c-muted); opacity: 0.5; cursor: default; text-decoration: none; }
+.admin-root .pf-recs-search { display: grid; gap: 6px; }
+.admin-root .pf-recs-matches { display: grid; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--c-border); border-radius: 8px; max-height: 260px; overflow: auto; }
+.admin-root .pf-recs-matches button { width: 100%; padding: 7px 8px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; }
+.admin-root .pf-recs-matches button:hover, .admin-root .pf-recs-matches button:focus-visible { background: var(--c-surface); }
+.admin-root .pf-recs-matches small { color: var(--c-muted); }
+.admin-root .pf-recs-matches .pf-help { padding: 7px 8px; }

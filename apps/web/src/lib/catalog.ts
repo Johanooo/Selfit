@@ -141,3 +141,32 @@ export function itemsForSlugs(slugs: string[]): ListingItem[] {
     return toItems([p]).slice(0, 1);
   });
 }
+
+/** Ett kort per produkt (första smaken), för rader med rekommendationer. */
+const oneCardEach = (list: Product[]) => list.flatMap((p) => toItems([p]).slice(0, 1));
+
+/**
+ * Rekommendationer på produktsidan. Samma produkt visas aldrig i två rader.
+ * - Passar bra med: valt i Admin (merförsäljning).
+ * - Liknande produkter: valt i Admin, annars andra produkter i samma underkategori.
+ * - Mer från varumärket: andra produkter från samma varumärke.
+ */
+export function recommendationsFor(product: Product, max = 4) {
+  const others = products.filter((p) => p.slug !== product.slug && p.variants.some((v) => v.offered));
+  const pick = (slugs: string[]) => slugs.flatMap((s) => others.filter((p) => p.slug === s));
+  const popular = (list: Product[]) => [...list].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
+
+  const pairs = pick(product.pairsWith ?? []).slice(0, max);
+  const shown = new Set(pairs.map((p) => p.slug));
+
+  const chosen = pick(product.related ?? []).filter((p) => !shown.has(p.slug));
+  const auto = popular(
+    others.filter((p) => !shown.has(p.slug) && (product.subcategory ? p.subcategory === product.subcategory : Boolean(product.category) && p.category === product.category)),
+  );
+  const similar = (chosen.length ? chosen : auto).slice(0, max);
+  for (const p of similar) shown.add(p.slug);
+
+  const brand = popular(others.filter((p) => p.brandSlug === product.brandSlug && !shown.has(p.slug))).slice(0, max);
+
+  return { pairs: oneCardEach(pairs), similar: oneCardEach(similar), brand: oneCardEach(brand) };
+}

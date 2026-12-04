@@ -6,6 +6,7 @@ import { getFlavour } from '@/data/products';
 import { PwoCan } from '@/components/art/PwoCan';
 import { MediaPicker, uploadImage } from './mediaViews';
 import { BrandDialog, type Brand } from './brandViews';
+import { RecommendationsCard } from './productRecommendations';
 
 const RichTextEditor = lazy(() => import('./RichTextEditor'));
 
@@ -77,6 +78,9 @@ interface Form {
   variants: FormVariant[];
   isNew: boolean;
   sizeGuide?: '' | 'klader' | 'skor';
+  /** Rekommendationer på produktsidan (produktfamiljernas id, i ordning). */
+  pairsWith: string[];
+  similar: string[];
 }
 
 const emptyVariant = (): FormVariant => ({ options: {}, price: 0, stock: 0, ean: '', sku: '', offered: true });
@@ -105,6 +109,8 @@ const emptyForm = (): Form => ({
   variants: [emptyVariant()],
   isNew: true,
   sizeGuide: '',
+  pairsWith: [],
+  similar: [],
 });
 
 const STATUS_LABEL: Record<Status, string> = { draft: 'Utkast', published: 'Aktiv', archived: 'Arkiverad' };
@@ -851,6 +857,16 @@ export function ProductFormView({ id, go, onTitleChange }: { id?: string; go: (p
                 </div>
               </>
             )}
+          </Card>
+
+          <Card title="Rekommendationer på produktsidan">
+            <RecommendationsCard
+              selfId={form.id}
+              brandName={brands.find((b) => b.id === form.brandId)?.name}
+              pairsWith={form.pairsWith ?? []}
+              similar={form.similar ?? []}
+              onChange={(key, next) => set(key, next)}
+            />
           </Card>
 
           <Card title="Sökmotorer och delning">

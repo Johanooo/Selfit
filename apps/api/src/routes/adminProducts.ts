@@ -43,6 +43,36 @@ const variantInput = z.object({
   netUnit: z.enum(['l', 'kg', 'st']).optional().nullable(),
 });
 
+/** Lika många som butiken visar i en rad. */
+export const MAX_RECOMMENDATIONS = 4;
+
+/** Valda rekommendationer för en produkt, i ordning. */
+async function relationsOf(db: Db, id: string) {
+  const rows = await db
+    .select({ id: s.productRelations.relatedFamilyId, kind: s.productRelations.kind })
+    .from(s.productRelations)
+    .where(eq(s.productRelations.familyId, id))
+    .orderBy(asc(s.productRelations.sortOrder));
+  return { pairsWith: rows.filter((r) => r.kind === 'pairs_with').map((r) => r.id), similar: rows.filter((r) => r.kind === 'similar').map((r) => r.id) };
+}
+
+/** Byter ut en sorts rekommendationer. Dubbletter, produkten själv och produkter som inte finns hoppas över. */
+async function writeRelations(db: Db, id: string, kind: 'pairs_with' | 'similar', wanted: string[]) {
+  await db.delete(s.productRelations).where(and(eq(s.productRelations.familyId, id), eq(s.productRelations.kind, kind)));
+  const unique = [...new Set(wanted)].filter((x) => x !== id);
+  if (!unique.length) return;
+  const exists = new Set((await db.select({ id: s.productFamilies.id }).from(s.productFamilies).where(inArray(s.productFamilies.id, unique))).map((r) => r.id));
+  const rows = unique.filter((x) => exists.has(x)).map((relatedFamilyId, sortOrder) => ({ familyId: id, relatedFamilyId, kind, sortOrder }));
+  if (rows.length) await db.insert(s.productRelations).values(rows);
+}
+
+/** Produktnamn för ändringsloggen. */
+async function familyNames(db: Db, ids: string[]) {
+  if (!ids.length) return 'Inga';
+  const rows = await db.select({ id: s.productFamilies.id, name: s.productFamilies.name }).from(s.productFamilies).where(inArray(s.productFamilies.id, ids));
+  return ids.map((x) => rows.find((r) => r.id === x)?.name ?? x).join(', ');
+}
+
 export const productInput = z.object({
   name: z.string().trim().min(1, 'Produkten behöver ett namn.').max(120),
   slug: z.string().trim().max(120).optional().default(''),
@@ -75,6 +105,9 @@ export const productInput = z.object({
   variants: z.array(variantInput).min(1, 'Produkten behöver minst ett pris.').max(200),
   isNew: z.boolean().default(false),
   sizeGuide: z.enum(['', 'klader', 'skor']).default(''),
+  /** Rekommendationer på produktsidan (produktfamiljernas id, i ordning). Utelämnat = ändras inte. */
+  pairsWith: z.array(z.string().min(1)).max(MAX_RECOMMENDATIONS, `Välj högst ${MAX_RECOMMENDATIONS} produkter under "Passar bra med".`).optional(),
+  similar: z.array(z.string().min(1)).max(MAX_RECOMMENDATIONS, `Välj högst ${MAX_RECOMMENDATIONS} produkter under "Liknande produkter".`).optional(),
   status: z.enum(['draft', 'published']).optional(),
 });
 type ProductInput = z.infer<typeof productInput>;
@@ -226,6 +259,7 @@ async function readProduct(db: Db, id: string) {
     isNew: d.isNew ?? false,
     sizeGuide: d.sizeGuide ?? '',
     hasOrders: await hasOrders(db, ids),
+    ...(await relationsOf(db, id)),
     updatedAt: f.updatedAt ?? f.createdAt,
     variants: vars.map((v) => ({
       id: v.id,
@@ -293,6 +327,10 @@ async function writeProduct(db: Db, input: ProductInput, existingId?: string) {
   else await db.insert(s.productFamilies).values({ id, ...values, status: 'draft', popularity: 0 });
   // Ny adress för produkten: gamla länkar skickas vidare till den nya.
   if (prev && prev.slug !== slug) await productSlugChanged(db, prev.slug, slug);
+
+  // Rekommendationer på produktsidan
+  if (input.pairsWith) await writeRelations(db, id, 'pairs_with', input.pairsWith);
+  if (input.similar) await writeRelations(db, id, 'similar', input.similar);
 
   // Kategori
   await db.delete(s.productCategories).where(eq(s.productCategories.familyId, id));
@@ -525,6 +563,8 @@ export function adminProductRoutes(db: Db) {
         ['Pant', before.depositClass || 'Ingen', after!.depositClass || 'Ingen'],
         ['Status', STATUS_NAME[before.status], STATUS_NAME[after!.status]],
       ];
+      if (before.pairsWith.join() !== after!.pairsWith.join()) fields.push(['Passar bra med', await familyNames(db, before.pairsWith), await familyNames(db, after!.pairsWith)]);
+      if (before.similar.join() !== after!.similar.join()) fields.push(['Liknande produkter', await familyNames(db, before.similar), await familyNames(db, after!.similar)]);
       for (const v of after!.variants) {
         const b = before.variants.find((x) => x.id === v.id);
         const label =

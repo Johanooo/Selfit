@@ -286,6 +286,35 @@ describe('Admin: produkter', () => {
     expect(ledger.map((l) => l.change)).toEqual([5, 3]);
   });
 
+  it('sparar "Passar bra med" och "Liknande" i vald ordning, utan dubbletter och utan produkten själv', async () => {
+    const p = (await (await send('GET', `/admin/products/${id}`)).json()) as any;
+    expect(p.pairsWith).toEqual([]);
+    const res = await send('PUT', `/admin/products/${id}`, { ...p, pairsWith: ['pf_shaker-600', 'pf_pwo-plus', 'pf_shaker-600', id], similar: ['pf_finns-inte', 'pf_multivitamin'] });
+    expect(res.status).toBe(200);
+    const after = (await res.json()) as any;
+    expect(after.pairsWith).toEqual(['pf_shaker-600', 'pf_pwo-plus']);
+    expect(after.similar).toEqual(['pf_multivitamin']);
+    // Butiken får produkternas adresser i samma ordning.
+    const shop = (await get('/storefront/products')).body.find((x: any) => x.slug === after.slug);
+    expect(shop.pairsWith).toEqual(['shaker-600', 'pwo-plus']);
+    expect(shop.related).toEqual(['multivitamin']);
+    // Utelämnat fält ändrar inget. För många nekas.
+    const { pairsWith: _p, similar: _s, ...rest } = after;
+    expect(((await (await send('PUT', `/admin/products/${id}`, rest)).json()) as any).pairsWith).toEqual(['pf_shaker-600', 'pf_pwo-plus']);
+    expect((await send('PUT', `/admin/products/${id}`, { ...after, pairsWith: ['pf_a', 'pf_b', 'pf_c', 'pf_d', 'pf_e'] })).status).toBe(400);
+    const log = (await get('/admin/audit')).body;
+    expect(log.some((r: any) => r.details?.some((d: any) => d.field === 'Passar bra med'))).toBe(true);
+  });
+
+  it('har inga förifyllda rekommendationer och PWO+ ligger bara under Drycker', async () => {
+    const pwo = (await get('/storefront/products')).body.find((x: any) => x.slug === 'pwo-plus');
+    expect(pwo.pairsWith).toEqual([]);
+    expect(pwo.related).toEqual([]);
+    expect(pwo.alsoIn ?? []).toEqual([]);
+    const supplements = (await get('/products?category=kosttillskott')).body;
+    expect(supplements.some((p: any) => p.slug === 'pwo-plus')).toBe(false);
+  });
+
   it('nekar publicering när kategori saknas', async () => {
     const res = await send('POST', '/admin/products', { ...tshirt, name: 'Utan kategori', subcategory: '', status: 'published' });
     expect(res.status).toBe(400);

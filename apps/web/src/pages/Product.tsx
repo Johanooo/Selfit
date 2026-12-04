@@ -12,7 +12,7 @@ import { usePageMeta } from '@/hooks/use-page-meta';
 import { getCategory, getSubcategory } from '@/data/categories';
 import { getFlavour, getProduct, pwoFlavours, CAN_ML } from '@/data/products';
 import type { Product, Variant } from '@/data/types';
-import { itemsForSlugs } from '@/lib/catalog';
+import { recommendationsFor, type ListingItem } from '@/lib/catalog';
 import { comparison, depositTotal, isBuyable, kr, litres, packLabel, stockState, stockText } from '@/lib/format';
 import { lowestPrice30Days } from '@/lib/price-history';
 import { PriceHistory } from '@/components/PriceHistory';
@@ -232,8 +232,7 @@ function ProductView({ product }: { product: Product }) {
     ...(typeOf(product)?.fields.supplementWarning ? [SUPPLEMENT_WARNING] : []),
     ...(product.warnings ?? []),
   ];
-  const related = itemsForSlugs(product.related.length ? product.related : []);
-  const pairs = itemsForSlugs(product.pairsWith);
+  const recs = recommendationsFor(product);
 
   return (
     <div className="container page">
@@ -684,34 +683,28 @@ function ProductView({ product }: { product: Product }) {
 
       {sizeGuide && <SizeGuideDialog guide={sizeGuide} open={guideOpen} onClose={() => setGuideOpen(false)} />}
 
-      {related.length > 0 && (
-        <section className="section" aria-labelledby="similar-title">
-          <h2 id="similar-title" className="h1" style={{ marginBottom: 'var(--space-6)' }}>
-            Liknande produkter
-          </h2>
-          <ul className="product-grid product-grid--4">
-            {related.map((item, i) => (
-              <li key={item.key}>
-                <ProductCard item={item} index={i} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {pairs.length > 0 && (
-        <section className="section--tight" aria-labelledby="pairs-title">
-          <h2 id="pairs-title" className="h1" style={{ marginBottom: 'var(--space-6)' }}>
-            Passar ihop med
-          </h2>
-          <ul className="product-grid product-grid--4">
-            {pairs.map((item, i) => (
-              <li key={item.key}>
-                <ProductCard item={item} index={i} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <RecommendationRow id="pairs" title="Passar bra med" items={recs.pairs} />
+      <RecommendationRow id="similar" title="Liknande produkter" items={recs.similar} />
+      <RecommendationRow id="brand" title={`Mer från ${product.brand}`} items={recs.brand} />
     </div>
+  );
+}
+
+/** En rad med produktkort längst ner på produktsidan. Visas inte om den är tom. */
+function RecommendationRow({ id, title, items }: { id: string; title: string; items: ListingItem[] }) {
+  if (!items.length) return null;
+  return (
+    <section className="section--tight" aria-labelledby={`${id}-title`} data-testid={`section-recommendations-${id}`}>
+      <h2 id={`${id}-title`} className="h1" style={{ marginBottom: 'var(--space-6)' }}>
+        {title}
+      </h2>
+      <ul className="product-grid product-grid--4">
+        {items.map((item, i) => (
+          <li key={item.key}>
+            <ProductCard item={item} index={i} />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

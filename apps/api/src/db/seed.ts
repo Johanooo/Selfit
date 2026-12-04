@@ -2,7 +2,7 @@
  * Fyller databasen med prototypens exempeldata (apps/web/src/data).
  * Belopp räknas om till öre och lagersaldo läggs in via lagerhistoriken.
  */
-import { brands as webBrands, categories as webCategories, collections as webCollections, getSubcategory } from '../../../web/src/data/categories.ts';
+import { brands as webBrands, categories as webCategories, collections as webCollections } from '../../../web/src/data/categories.ts';
 import { products as webProducts, pwoFlavours } from '../../../web/src/data/products.ts';
 import { eq } from 'drizzle-orm';
 import type { Db } from './client.ts';
@@ -76,7 +76,6 @@ export async function seed(db: Db) {
         display: {
           category: p.category,
           subcategory: p.subcategory,
-          alsoIn: p.alsoIn,
           warnings: p.warnings,
           ingredientsByFlavour: p.ingredientsByFlavour,
           art: p.art,
@@ -91,10 +90,6 @@ export async function seed(db: Db) {
         popularity: p.popularity,
       });
       await tx.insert(s.productCategories).values({ familyId, categoryId: `cat_${p.category}`, isPrimary: true });
-      const extraCats = [...new Set((p.alsoIn ?? []).map((sc) => getSubcategory(sc)?.parent).filter((c): c is string => !!c && c !== p.category))];
-      if (extraCats.length) {
-        await tx.insert(s.productCategories).values(extraCats.map((c) => ({ familyId, categoryId: `cat_${c}`, isPrimary: false })));
-      }
       if (p.collections.length) {
         await tx.insert(s.productCollections).values(p.collections.map((c) => ({ familyId, collectionId: `col_${c}` })));
       }
@@ -142,19 +137,7 @@ export async function seed(db: Db) {
         }
       }
     }
-
-    // Relationer läggs in när alla produktfamiljer finns.
-    for (const p of webProducts) {
-      const rel = [
-        ...p.related.map((r, i) => ({ kind: 'similar' as const, slug: r, i })),
-        ...p.pairsWith.map((r, i) => ({ kind: 'pairs_with' as const, slug: r, i })),
-      ].filter((r) => webProducts.some((x) => x.slug === r.slug));
-      if (rel.length) {
-        await tx.insert(s.productRelations).values(
-          rel.map((r) => ({ familyId: `pf_${p.slug}`, relatedFamilyId: `pf_${r.slug}`, kind: r.kind, sortOrder: r.i })),
-        );
-      }
-    }
+    // Inga förifyllda rekommendationer eller extra kategorier: butiken väljer själv i Admin.
   });
 }
 
